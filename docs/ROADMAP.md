@@ -95,15 +95,25 @@ Still to do:
 **Done when:** one command creates a VM, installs Senbit with no question, and ends with a working login and
 SSH.
 
-## 0.8 — Real hardware
+## 0.8 — Real hardware (in progress)
 
-**Goal: boot and install on one physical x86_64 machine.**
+**Goal: boot and install on one physical x86_64 machine.** Details in [HARDWARE.md](HARDWARE.md).
 
-- [ ] Boot the ISO from a USB stick on a real PC, in UEFI mode
-- [ ] Review the kernel drivers: storage (SATA, NVMe, USB) and the common network cards
-- [ ] Decide how firmware files (`linux-firmware`) are handled
-- [ ] Document what is not supported (Secure Boot, to start with)
-- [ ] A hardware test checklist, and the list of machines that were tried
+Written, **to be tested on a real machine**:
+
+- ● **Drivers**: the kernel has the storage (SATA, NVMe, SD, USB), USB, wired network (Intel, Realtek, Broadcom,
+  Mellanox and more, USB adapters), UEFI and server platform options, built in
+- ● **`bootreport --hardware`**: machine, UEFI/BIOS and Secure Boot, disks, network cards with their driver, PCI
+  devices without a driver, USB devices, firmware the kernel could not load (with its Debian package)
+- ● **Firmware policy**: none shipped, opt-in with `non-free-firmware`; what that cannot cover is documented
+- ● **What is not supported** is written down (Secure Boot, Wi-Fi, graphics, encryption)
+- ● **Test procedure** and a table of the machines tried, USB stick instructions
+
+Still to do:
+
+- [ ] The power button: nothing handles it by default (`acpid` has to be installed): make it work out of the box
+- [ ] A first machine tried, and its line in the table
+- [ ] The drivers that the first tests show are missing
 
 **Done when:** a complete installation, a reboot, an update and a rollback were done on a physical machine.
 

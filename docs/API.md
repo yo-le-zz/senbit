@@ -31,7 +31,7 @@ A client that connects and sends nothing is dropped after 5 seconds. Requests ar
 | `halt` | Same, then halts | `ok` |
 | `panic` | **Real kernel panic** (magic SysRq `c`), after a `sync`. Answers first, then crashes. The kernel command line has `panic=10`, so the machine reboots by itself 10 seconds later | `ok` |
 | `ping` | Checks that the API answers | `ok pong` |
-| `version` | The Senbit version (`VERSION=` of `/etc/senbit-release`) | `ok 0.7.0` |
+| `version` | The Senbit version (`VERSION=` of `/etc/senbit-release`) | `ok 0.8.0` |
 
 Anything else is answered with `error: unknown system request '<word>'`.
 
