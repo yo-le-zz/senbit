@@ -68,6 +68,7 @@ bootreport --failed    # failed systemd units
 bootreport --history   # previous boots (/var/log/senbit/boot-report.log)
 bootreport --ports     # what listens on the network, and which process (see SECURITY.md)
 bootreport --verify    # Senbit files modified since the packages were installed
+bootreport --hardware  # disks, network cards and their drivers, missing firmware (see HARDWARE.md)
 ```
 
 `bootreport` also shows when updates are available (see [UPDATES.md](UPDATES.md)). It is the only

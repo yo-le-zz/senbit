@@ -116,14 +116,16 @@
               <p class="note"><strong>Done when:</strong> one command creates a VM, installs Senbit with no question, and ends with a working login and SSH.</p>
             </article>
             <article class="card phase reveal">
-              <h3>0.8 — Real hardware</h3>
+              <h3>0.8 — Real hardware (in progress)</h3>
               <p class="note">Boot and install on one physical x86_64 machine.</p>
               <ul class="checks">
-                <li class="todo">Boot the ISO from a USB stick on a real PC, in UEFI mode</li>
-                <li class="todo">Review the kernel drivers: storage and common network cards</li>
-                <li class="todo">Decide how firmware files are handled</li>
-                <li class="todo">Document what is not supported (Secure Boot, to start with)</li>
-                <li class="todo">A hardware test checklist and the list of machines tried</li>
+                <li class="wip">Drivers: SATA, NVMe, SD, USB, wired network cards (Intel, Realtek, Broadcom, Mellanox...)</li>
+                <li class="wip"><code>bootreport --hardware</code>: disks, cards and drivers, PCI without driver, missing firmware</li>
+                <li class="wip">Firmware policy: none shipped, opt-in with <code>non-free-firmware</code></li>
+                <li class="wip">What is not supported, written down (Secure Boot, Wi-Fi, graphics, encryption)</li>
+                <li class="wip">Test procedure, USB stick instructions, table of the machines tried</li>
+                <li class="todo">The power button handled out of the box</li>
+                <li class="todo">A first machine tried</li>
               </ul>
               <p class="note"><strong>Done when:</strong> a complete installation, a reboot, an update and a rollback were done on a physical machine.</p>
             </article>

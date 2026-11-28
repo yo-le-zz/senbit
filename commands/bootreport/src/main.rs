@@ -16,6 +16,7 @@
 //!   bootreport --history  rapports des démarrages précédents
 //!   bootreport --ports    ce qui écoute sur le réseau, et quel processus
 //!   bootreport --verify   fichiers des paquets Senbit modifiés depuis leur installation
+//!   bootreport --hardware rapport matériel (disques, cartes réseau, pilotes manquants, firmware)
 //!
 //! Le bandeau et le rapport indiquent aussi les mises à jour disponibles (fichier
 //! /var/lib/senbit/updates-available, écrit chaque jour par senbit-update-check.timer
@@ -27,6 +28,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io::IsTerminal;
+use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
 const REPORT_FILE: &str = "/run/senbit/boot-report";
@@ -581,6 +583,272 @@ fn ports() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/* ---------------------------------------------------------------- hardware report */
+
+/// Name of a PCI class: `class` is the content of /sys/bus/pci/devices/*/class (0x020000).
+fn pci_class_name(class: u32) -> &'static str {
+    match class >> 16 {
+        0x01 => "storage",
+        0x02 => "network",
+        0x03 => "display",
+        0x04 => "multimedia",
+        0x05 => "memory",
+        0x06 => "bridge",
+        0x07 => "communication",
+        0x08 => "system peripheral",
+        0x09 => "input",
+        0x0c => "serial bus (USB...)",
+        0x0d => "wireless",
+        _ => "other",
+    }
+}
+
+/// The Debian package that holds a firmware file the kernel asked for. Senbit does not ship
+/// firmware: see docs/HARDWARE.md ("Firmware").
+fn firmware_package(file: &str) -> &'static str {
+    let starts = |prefixes: &[&str]| prefixes.iter().any(|prefix| file.starts_with(prefix));
+
+    if starts(&["rtl_nic/", "rtlwifi/", "rtw88/", "rtw89/", "rtl_bt/"]) {
+        "firmware-realtek"
+    } else if starts(&["iwlwifi-"]) {
+        "firmware-iwlwifi"
+    } else if starts(&["bnx2x/"]) {
+        "firmware-bnx2x"
+    } else if starts(&["bnx2/"]) {
+        "firmware-bnx2"
+    } else if starts(&["brcm/"]) {
+        "firmware-brcm80211"
+    } else if starts(&["ath9k_htc/", "ath10k/", "ath11k/", "ath3k"]) {
+        "firmware-atheros"
+    } else if starts(&["amdgpu/", "radeon/"]) {
+        "firmware-amd-graphics"
+    } else if starts(&["intel-ucode/"]) {
+        "intel-microcode"
+    } else if starts(&["amd-ucode/"]) {
+        "amd64-microcode"
+    } else if starts(&["i915/", "mediatek/", "qed/", "cxgb4/"]) {
+        "firmware-misc-nonfree"
+    } else {
+        "firmware-linux-nonfree"
+    }
+}
+
+/// Firmware files the kernel could not load, from its log ("Direct firmware load for X failed").
+fn firmware_failures(log: &str) -> Vec<String> {
+    let mut files: Vec<String> = Vec::new();
+
+    for line in log.lines() {
+        let Some(rest) = line.split("Direct firmware load for ").nth(1) else {
+            continue;
+        };
+        let file = rest.split(" failed").next().unwrap_or("").trim().to_string();
+        if !file.is_empty() && !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    files
+}
+
+/// Secure Boot from the content of the `SecureBoot` EFI variable: 4 bytes of attributes, then
+/// the value (1 = on).
+fn secure_boot_enabled(variable: &[u8]) -> Option<bool> {
+    variable.get(4).map(|value| *value == 1)
+}
+
+/// 476.9 GB, 2.0 TB: the way disks are sold (powers of 1000).
+fn human_size(bytes: u64) -> String {
+    let value = bytes as f64;
+    if value >= 1e12 {
+        format!("{:.1} TB", value / 1e12)
+    } else {
+        format!("{:.1} GB", value / 1e9)
+    }
+}
+
+fn read_trimmed(path: &str) -> String {
+    fs::read_to_string(path).map(|text| text.trim().to_string()).unwrap_or_default()
+}
+
+/// Last component of a symbolic link (`.../drivers/e1000e` gives `e1000e`).
+fn link_name(path: &str) -> Option<String> {
+    let target = fs::read_link(path).ok()?;
+    target.file_name().map(|name| name.to_string_lossy().to_string())
+}
+
+fn sorted_entries(directory: &str) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(directory)
+        .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect())
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+fn hardware() -> ExitCode {
+    println!("Senbit hardware report");
+    println!("(share it when you test Senbit on a new machine: see docs/HARDWARE.md)");
+
+    // ---- machine ----
+    println!();
+    println!("Machine");
+    let dmi = |name: &str| read_trimmed(&format!("/sys/class/dmi/id/{name}"));
+    println!("  {} {}", dmi("sys_vendor"), dmi("product_name"));
+    println!("  firmware {} ({})", dmi("bios_version"), dmi("bios_date"));
+
+    let cpuinfo = fs::read_to_string("/proc/cpuinfo").unwrap_or_default();
+    let model = cpuinfo
+        .lines()
+        .find_map(|line| line.strip_prefix("model name"))
+        .and_then(|rest| rest.split_once(':'))
+        .map(|(_, name)| name.trim().to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    let threads = cpuinfo.lines().filter(|line| line.starts_with("processor")).count();
+    println!("  cpu: {model} ({threads} threads)");
+
+    let memory_kb: u64 = fs::read_to_string("/proc/meminfo")
+        .unwrap_or_default()
+        .lines()
+        .find_map(|line| line.strip_prefix("MemTotal:"))
+        .and_then(|rest| rest.trim().trim_end_matches("kB").trim().parse().ok())
+        .unwrap_or(0);
+    println!("  memory: {}", human_size(memory_kb * 1024));
+
+    let uefi = Path::new("/sys/firmware/efi").exists();
+    let secure_boot = fs::read("/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c")
+        .ok()
+        .and_then(|bytes| secure_boot_enabled(&bytes));
+    println!(
+        "  boot: {}{}",
+        if uefi { "UEFI" } else { "BIOS" },
+        match (uefi, secure_boot) {
+            (true, Some(true)) => ", Secure Boot ON (Senbit does not support it: turn it off in the firmware)",
+            (true, Some(false)) => ", Secure Boot off",
+            (true, None) => ", Secure Boot unknown",
+            (false, _) => "",
+        }
+    );
+
+    // ---- disks ----
+    println!();
+    println!("Disks");
+    let mut disks = 0;
+    for name in sorted_entries("/sys/block") {
+        let skipped = ["loop", "ram", "zram", "dm-", "sr", "fd", "md"].iter().any(|p| name.starts_with(p));
+        if skipped {
+            continue;
+        }
+        let sectors: u64 = read_trimmed(&format!("/sys/block/{name}/size")).parse().unwrap_or(0);
+        let model = read_trimmed(&format!("/sys/block/{name}/device/model"));
+        let kind = if name.starts_with("nvme") {
+            "NVMe"
+        } else if read_trimmed(&format!("/sys/block/{name}/queue/rotational")) == "1" {
+            "hard disk"
+        } else {
+            "SSD / flash"
+        };
+        println!("  {name:<10} {:>9}  {kind}  {model}", human_size(sectors * 512));
+        disks += 1;
+    }
+    if disks == 0 {
+        println!("  none found: the storage controller has no driver (see PCI below)");
+    }
+
+    // ---- network cards ----
+    println!();
+    println!("Network cards");
+    let mut cards = 0;
+    for name in sorted_entries("/sys/class/net") {
+        // Real cards have a `device`; lo, bridges, veth... do not.
+        if !Path::new(&format!("/sys/class/net/{name}/device")).exists() {
+            continue;
+        }
+        let driver = link_name(&format!("/sys/class/net/{name}/device/driver")).unwrap_or_else(|| "no driver".into());
+        let state = read_trimmed(&format!("/sys/class/net/{name}/operstate"));
+        let mac = read_trimmed(&format!("/sys/class/net/{name}/address"));
+        let speed = read_trimmed(&format!("/sys/class/net/{name}/speed"));
+        let speed = match speed.parse::<i64>() {
+            Ok(mbit) if mbit > 0 => format!(", {mbit} Mb/s"),
+            _ => String::new(),
+        };
+        println!("  {name:<8} {driver:<12} {state}{speed}  {mac}");
+        cards += 1;
+    }
+    if cards == 0 {
+        println!("  none found: no network card has a driver (see PCI below)");
+    }
+
+    // ---- PCI devices without a driver ----
+    println!();
+    println!("PCI devices without a driver");
+    let mut unbound = 0;
+    let mut total = 0;
+    for name in sorted_entries("/sys/bus/pci/devices") {
+        total += 1;
+        let base = format!("/sys/bus/pci/devices/{name}");
+        if Path::new(&format!("{base}/driver")).exists() {
+            continue;
+        }
+        let class = u32::from_str_radix(read_trimmed(&format!("{base}/class")).trim_start_matches("0x"), 16).unwrap_or(0);
+        // Bridges are normal without a driver.
+        if class >> 16 == 0x06 {
+            continue;
+        }
+        let vendor = read_trimmed(&format!("{base}/vendor"));
+        let device = read_trimmed(&format!("{base}/device"));
+        println!("  {name}  {}:{}  {}", vendor.trim_start_matches("0x"), device.trim_start_matches("0x"), pci_class_name(class));
+        unbound += 1;
+    }
+    if unbound == 0 {
+        println!("  none ({total} PCI devices, all have a driver or are bridges)");
+    } else {
+        println!("  {unbound} of {total} PCI devices: look the ids up with a PCI database (vendor:device)");
+    }
+
+    // ---- USB ----
+    println!();
+    println!("USB devices");
+    let mut usb = 0;
+    for name in sorted_entries("/sys/bus/usb/devices") {
+        if name.contains(':') {
+            continue; // an interface, not a device
+        }
+        let base = format!("/sys/bus/usb/devices/{name}");
+        let manufacturer = read_trimmed(&format!("{base}/manufacturer"));
+        let product = read_trimmed(&format!("{base}/product"));
+        // The root hubs of the controllers ("Linux ... xhci-hcd") are not devices to list.
+        if product.is_empty() || manufacturer.starts_with("Linux ") {
+            continue;
+        }
+        println!("  {name:<8} {manufacturer} {product}");
+        usb += 1;
+    }
+    if usb == 0 {
+        println!("  none");
+    }
+
+    // ---- firmware ----
+    println!();
+    println!("Firmware the kernel could not load");
+    match Command::new("dmesg").output() {
+        Ok(output) => {
+            let missing = firmware_failures(&String::from_utf8_lossy(&output.stdout));
+            if missing.is_empty() {
+                println!("  none");
+            }
+            for file in &missing {
+                println!("  {file}  (Debian package: {})", firmware_package(file));
+            }
+            if !missing.is_empty() {
+                println!();
+                println!("  Senbit ships no firmware. To add it: put `non-free-firmware` in `Components:` of");
+                println!("  /etc/apt/sources.list.d/senbit.sources, then: sudo apt update && sudo apt install <package>");
+            }
+        }
+        Err(_) => println!("  the kernel log cannot be read (run as root)"),
+    }
+
+    ExitCode::SUCCESS
+}
+
 /* ---------------------------------------------------------------- file integrity */
 
 /// A `dpkg --verify` line for a configuration file: `??5?????? c /etc/...`. The
@@ -627,7 +895,7 @@ fn verify() -> ExitCode {
 }
 
 fn usage() {
-    println!("usage: bootreport [--banner | --logs | --kernel | --failed | --history | --ports | --verify]");
+    println!("usage: bootreport [--banner | --logs | --kernel | --failed | --history | --ports | --verify | --hardware]");
     println!();
     println!("  (no option)  full boot report: what worked, what failed");
     println!("  --banner     compact box (shown at login)");
@@ -637,6 +905,7 @@ fn usage() {
     println!("  --history    reports of the previous boots");
     println!("  --ports      what listens on the network, and which process");
     println!("  --verify     Senbit files modified since the packages were installed");
+    println!("  --hardware   disks, network cards, drivers and firmware missing (for new machines)");
 }
 
 #[path = "../../_shared/hook.rs"]
@@ -698,6 +967,7 @@ fn main() -> ExitCode {
         Some("--history") => history(),
         Some("--ports") => ports(),
         Some("--verify") => verify(),
+        Some("--hardware") => hardware(),
         Some("-h") | Some("--help") => {
             usage();
             ExitCode::SUCCESS
@@ -744,6 +1014,37 @@ mod tests {
         assert_eq!(found[0].port, 22);
         assert_eq!(found[0].inode, 12345);
         assert!(!found[0].local_only);
+    }
+
+    #[test]
+    fn pci_classes_and_firmware_are_named() {
+        assert_eq!(pci_class_name(0x020000), "network");
+        assert_eq!(pci_class_name(0x010802), "storage");
+        assert_eq!(pci_class_name(0x060400), "bridge");
+        assert_eq!(firmware_package("rtl_nic/rtl8168h-2.fw"), "firmware-realtek");
+        assert_eq!(firmware_package("iwlwifi-cc-a0-77.ucode"), "firmware-iwlwifi");
+        assert_eq!(firmware_package("bnx2x/bnx2x-e2-7.13.21.0.fw"), "firmware-bnx2x");
+        assert_eq!(firmware_package("something/unknown.bin"), "firmware-linux-nonfree");
+    }
+
+    #[test]
+    fn missing_firmware_is_read_from_the_kernel_log() {
+        let log = "[    3.1] r8169 0000:02:00.0: Direct firmware load for rtl_nic/rtl8168h-2.fw failed with error -2\n\
+[    3.2] r8169 0000:02:00.0: unable to load firmware patch rtl_nic/rtl8168h-2.fw (-2)\n\
+[    4.0] ath10k_pci: Direct firmware load for ath10k/QCA6174/hw3.0/firmware-6.bin failed with error -2\n\
+[    4.1] r8169 0000:02:00.0: Direct firmware load for rtl_nic/rtl8168h-2.fw failed with error -2\n";
+        let files = firmware_failures(log);
+        assert_eq!(files, vec!["rtl_nic/rtl8168h-2.fw", "ath10k/QCA6174/hw3.0/firmware-6.bin"]);
+        assert!(firmware_failures("nothing here").is_empty());
+    }
+
+    #[test]
+    fn secure_boot_and_sizes_are_read() {
+        assert_eq!(secure_boot_enabled(&[6, 0, 0, 0, 1]), Some(true));
+        assert_eq!(secure_boot_enabled(&[6, 0, 0, 0, 0]), Some(false));
+        assert_eq!(secure_boot_enabled(&[6, 0]), None);
+        assert_eq!(human_size(500_107_862_016), "500.1 GB");
+        assert_eq!(human_size(2_000_398_934_016), "2.0 TB");
     }
 
     #[test]
