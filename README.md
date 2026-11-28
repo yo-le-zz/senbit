@@ -28,7 +28,7 @@ Linux ecosystem: it stays compatible with existing Linux software.
 
 ## Status
 
-> **Senbit 0.4.0 is in early development.** It installs and boots in QEMU (BIOS and UEFI).
+> **Senbit 0.7.0 is in early development.** It installs and boots in QEMU (BIOS and UEFI).
 
 Working (developed and tested in QEMU, BIOS and UEFI):
 
@@ -37,6 +37,8 @@ Working (developed and tested in QEMU, BIOS and UEFI):
 * 👤 Login, users, native `sudo`, power commands, `log`, `findmnt`, `adduser`/`useradd`, `getent`
 * 🩺 Non-blocking boot with a boot report (`bootreport`): a network failure never stops the boot
 * 📦 `apt install <anything>` (Debian 12 packages) and systemd services (`systemctl`, `journalctl`)
+* 🤖 Unattended installation: an answers file (kernel command line, QEMU, USB stick or the ISO itself),
+  first-boot provisioning of packages and services, disk images ([docs/INSTALLER.md](docs/INSTALLER.md))
 * 🔄 System updates with the real `apt upgrade`, snapshot before each update, automatic rollback after
   3 failed boots and the `rollback` command ([docs/UPDATES.md](docs/UPDATES.md))
 
@@ -63,7 +65,7 @@ Add a native command: `./newcmds.sh mycmd` (see [commands/README.md](commands/RE
 | Document | Contents |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | layers, components, boot sequence, native command system |
-| [docs/INSTALLER.md](docs/INSTALLER.md) | installation flow, BIOS and UEFI |
+| [docs/INSTALLER.md](docs/INSTALLER.md) | installation flow, unattended installation (answers file), images, many machines |
 | [docs/SECURITY.md](docs/SECURITY.md) | firewall, exposure report, file integrity, hardening, automatic upgrades |
 | [docs/API.md](docs/API.md) | the system API used by the commands, the `panic` command |
 | [docs/SYSTEM.md](docs/SYSTEM.md) | login, `sudo`, network, boot report, logs, configuration |
@@ -83,7 +85,7 @@ Organized by capability, not by date. Priorities: recovery, security, declarativ
 |---|---|---|
 | 0.1 – 0.4 | Foundation, packages (`apt`), systemd, updates and rollback | done |
 | 0.6 | Recovery (recovery boot, `snapshot`, repair from the ISO, `panic`) and security (firewall, exposure report, integrity, hardening) | in progress |
-| 0.7 | Declarative deployment: unattended install, VM images | planned |
+| 0.7 | Declarative deployment: unattended install (answers file), first-boot provisioning, VM images | in progress |
 | 0.8 | Real hardware: first physical x86_64 machine | planned |
 
 Details: [docs/ROADMAP.md](docs/ROADMAP.md).

@@ -11,6 +11,8 @@ where the repository is cloned: every path is relative to the project root.
 ./scripts/devtool build     # build everything (kernel ... ISO)
 ./scripts/devtool run       # boot in QEMU   (--debug writes build/vm/qemu.log)
 ./scripts/devtool build package   # update packages + APT repository in build/repo/ (docs/UPDATES.md)
+./scripts/devtool build iso --answers web-01.toml   # an ISO that installs by itself (docs/INSTALLER.md)
+./scripts/devtool build image --answers web-01.toml # a ready-to-boot qcow2 image
 ```
 
 `./scripts/devtool.sh <command>` rebuilds devtool if its sources changed, then

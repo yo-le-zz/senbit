@@ -39,7 +39,117 @@ Cancelling or starting over before the confirmation never modifies the disk.
 | Network | The real network card is detected (a single card is selected without asking). DHCP or static: `/etc/network/interfaces` and `/etc/resolv.conf`. |
 | Bootloader | GRUB, with the boot menu written by `/usr/lib/senbit/grub-config`: the installed system already has the boot counter that makes the automatic rollback work (see [UPDATES.md](UPDATES.md)). |
 
-The ISO also has an entry **"Senbit (repair an installed system)"**: see *Recovery* in [SYSTEM.md](SYSTEM.md).
+## Unattended installation
+
+With an **answers file**, a machine installs itself: you start it, it installs, reboots, then installs
+the packages, starts the services and runs your commands. Nobody answers anything. A complete, commented
+example is [examples/senbit-install.example.toml](examples/senbit-install.example.toml).
+
+```text
+power on ──► the ISO finds the answers ──► installs (nothing is asked) ──► reboots
+         ──► first boot: network up, packages, services, commands ──► done
+```
+
+### The file
+
+One TOML file with five sections: `[install]` (which disk, and the permission to erase it), `[system]`
+(hostname, keyboard, language, timezone), `[network]` (card, DHCP or static address), `[accounts]` (root and
+one user) and `[provision]` (what the first boot does). Every value has a default except the passwords
+and `confirm`.
+
+```toml
+[install]
+confirm = "erase"          # required: without it, nothing is erased
+disk = "/dev/vda"
+
+[system]
+hostname = "web-01"
+
+[accounts]
+root_password_hash = "$6$..."      # openssl passwd -6
+[accounts.user]
+name = "admin"
+password_hash = "$6$..."
+
+[provision]
+packages = ["openssh-server", "nginx"]
+enable = ["ssh.service", "nginx.service"]
+```
+
+Passwords are given as a SHA-512 hash (`password_hash`, starting with `$6$`). A clear `password` also works,
+but it then sits in the ISO or the image: `devtool` warns about it.
+
+### Four ways to give it to a machine
+
+The first one found wins, in this order. Choose what fits how you install: one machine, a rack, a network.
+
+| # | How | When it is the right one |
+|---|---|---|
+| 1 | **Kernel command line**: `senbit.answers=https://host/web-01.toml`, or `senbit.answers=/dev/sdb1:path/file.toml`, or an absolute path of the ISO. `senbit.answers=off` disables everything (interactive installer) | A generic ISO, PXE or a boot menu: one URL per machine, the file stays on your server. The ISO gets its address by DHCP first |
+| 2 | **QEMU `fw_cfg`**: `-fw_cfg name=opt/senbit/install.toml,file=web-01.toml` (with `devtool`: `devtool run --new --answers web-01.toml`) | Virtual machines: no second disk, no network needed |
+| 3 | **A disk or a USB stick** with `senbit-install.toml` at its root (any filesystem the kernel reads; mounted read-only) | Hardware without network, a rack with a stick, a cloud "config drive". The disk it came from is never chosen by `install.disk = "auto"` |
+| 4 | **In the ISO**: `devtool build iso --answers web-01.toml` | One ISO per profile (web server, database...): start it and it installs |
+
+### What protects your disks
+
+- **Nothing is erased unless the file says `confirm = "erase"`.** Without it the installer says why and asks
+  its questions.
+- **A countdown** (`countdown`, 10 seconds by default) shows what will be erased; pressing Enter cancels and
+  starts the interactive installer. `countdown = 0` removes the wait.
+- **A machine that already has a Senbit** is not touched: the ISO offers its usual menu (boot, recovery,
+  repair). Unless the file says `force = true`.
+- `install.disk` must name a disk that exists. `"auto"` only works when the machine has exactly one disk (the
+  medium that holds the answers is not counted), and the same goes for the network card.
+- A file with a mistake (a bad hash, an address without `/24`, a path with `..`) is refused with the reason,
+  and the interactive installer starts: you are never left with a half-installed machine.
+
+### The first boot: packages, services, commands
+
+The installer writes the `[provision]` tasks to the new system, and `senbit-provision.service` runs them at
+the first boot:
+
+1. waits for the network (up to two minutes) and updates the package lists;
+2. `apt-get install` the `packages` (a file you wrote in `[[provision.files]]` is kept, never replaced);
+3. `systemctl enable --now` for each unit of `enable`;
+4. runs `commands` as root, in order, stopping at the first error.
+
+When everything worked, `/var/lib/senbit/provisioned` is written and nothing runs again. When something
+fails, the service tries again every 30 seconds. See `journalctl -u senbit-provision` or
+`/var/log/senbit/provision.log`, and `systemctl status senbit-provision`.
+
+### The answers of every installation
+
+At the end of **every** installation, interactive or not, the answers are written to
+`/etc/senbit/install.toml` of the new system (passwords as hashes, readable by root only). It is the way to
+install the same machine again, or a hundred like it: install one machine by hand, copy that file, change
+what differs (`hostname`, `disk`, `address`), add `confirm = "erase"`, and give it to the ISO.
+
+### A disk image instead of an installation
+
+```bash
+./scripts/devtool build                                   # the ISO, without --answers
+./scripts/devtool build image --answers web-01.toml       # build/image/senbit.qcow2
+./scripts/devtool build image --answers web-01.toml --image-size 20G --uefi
+```
+
+`devtool` boots the real ISO in QEMU with an empty disk and the file (method 2), lets it install, then boots
+the disk once so that the first-boot tasks (packages, services, commands) are done **inside the image**.
+You get a compressed `qcow2` that boots ready, and its `.sha256`. The ISO also gets a `.sha256`: check a
+download with `sha256sum -c senbit.iso.sha256`.
+
+### Many machines
+
+| You have | Do this |
+|---|---|
+| a few VMs | method 2 (`fw_cfg`), or an image per profile |
+| a rack with a network | method 1 with a URL per machine (`senbit.answers=https://deploy/$HOSTNAME.toml` from your PXE menu) |
+| machines without network | method 3: one USB stick per profile, or one stick with several files and `senbit.answers=/dev/sdb1:web-01.toml` |
+| the same server again and again | method 4, or an image: no question and no network at install time |
+
+Keep the files in a repository: they are the description of your servers.
+
+When the ISO finds a Senbit already installed, it offers to boot it, boot it in recovery mode, repair it or
+install again, instead of installing over it: see *Recovery* in [SYSTEM.md](SYSTEM.md).
 
 After the installation, the system boots on its own: see [ARCHITECTURE.md](ARCHITECTURE.md) and
 [SYSTEM.md](SYSTEM.md).

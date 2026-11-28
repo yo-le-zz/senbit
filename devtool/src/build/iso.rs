@@ -18,10 +18,21 @@ menuentry "Senbit" {
     initrd /boot/initramfs.cpio.gz
 }
 
-menuentry "Senbit (repair an installed system)" {
-    linux /boot/bzImage console=ttyS0,115200 console=tty0 loglevel=3 net.ifnames=0 biosdevname=0 senbit.repair=1
-    initrd /boot/initramfs.cpio.gz
-}
+# Repair is only offered when a Senbit is installed on a disk of this machine. The signs are
+# files that the ISO itself does not have, and that stay even if /usr was deleted.
+set senbit_installed=0
+if search --no-floppy --file --set=senbit_root /boot/vmlinuz; then
+    set senbit_installed=1
+elif search --no-floppy --file --set=senbit_root /etc/senbit-release; then
+    set senbit_installed=1
+fi
+
+if [ "$senbit_installed" = 1 ]; then
+    menuentry "Senbit (repair an installed system)" {
+        linux /boot/bzImage console=ttyS0,115200 console=tty0 loglevel=3 net.ifnames=0 biosdevname=0 senbit.repair=1
+        initrd /boot/initramfs.cpio.gz
+    }
+fi
 "#;
 
 /// Détecte le nom de l'exécutable GRUB Rescue disponible sur l'hôte.
@@ -99,12 +110,16 @@ pub fn build(p: &Paths) -> Result<()> {
     fs::create_dir_all(dist.parent().unwrap())?;
     fs::copy(&iso_image, &dist)?;
 
+    let sum = crate::checksum::write_sidecar(&dist)?;
+
     println!();
     println!("ISO:");
     println!("  {}", iso_image.display());
     println!();
     println!("Distribution ISO:");
     println!("  {}", dist.display());
+    println!("Checksum (sha256sum -c):");
+    println!("  {}", sum.display());
 
     Ok(())
 }

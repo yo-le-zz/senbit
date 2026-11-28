@@ -5,6 +5,8 @@ pub mod network;
 pub mod users;
 
 // files imports
+pub mod answers;
+pub mod autoinstall;
 pub mod hostname;
 pub mod install;
 pub mod partition;

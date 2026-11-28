@@ -58,6 +58,8 @@ GRUB → kernel → initramfs → senbit-init
          │
          ├─ no installation found → installer
          │
+         ├─ installation found, started from the ISO → menu: boot / recovery / repair / reinstall
+         │
          └─ installed system
               mount the root filesystem, then /proc /sys /dev /run /dev/shm /dev/pts and cgroup v2
               check /etc/fstab, apply hostname, bring the network up (first DHCP lease)

@@ -25,8 +25,7 @@ pub fn detect_installation() -> Option<String> {
             continue;
         }
 
-        let marker = format!("{}/etc/senbit-release", mount_point);
-        let installed = file_exists(&marker);
+        let installed = looks_installed(mount_point);
 
         let _ = unmount_partition(mount_point);
 
@@ -38,6 +37,22 @@ pub fn detect_installation() -> Option<String> {
     }
 
     None
+}
+
+/// True when the mounted partition holds a Senbit installation.
+///
+/// Two independent signs, none of them under /usr: a system whose /usr (or whose basic commands)
+/// were deleted must still be recognized, otherwise the ISO would take it for an empty disk and
+/// offer to install over it instead of repairing it.
+///   * /etc/senbit-release, written by the installer;
+///   * the kernel and the initramfs of the installed system (the ISO itself calls them
+///     bzImage, so a plain ISO or another Linux does not match).
+fn looks_installed(mount_point: &str) -> bool {
+    let release = file_exists(&format!("{mount_point}/etc/senbit-release"));
+    let boot_files = file_exists(&format!("{mount_point}/boot/vmlinuz"))
+        && file_exists(&format!("{mount_point}/boot/initramfs.cpio.gz"));
+
+    release || boot_files
 }
 
 fn mount_partition(device: &str, target: &str) -> Result<()> {

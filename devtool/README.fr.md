@@ -53,7 +53,7 @@ devtool run                    compile puis démarre dans QEMU
 ### `devtool build [cible] [-j N] [--force]`
 
 Cibles : `all` (défaut), `fast`, `kernel`, `busybox`, `util-linux`, `parted`, `systemd`, `apt`, `rust`,
-`commands`, `tools`, `rootfs`, `iso`, `package`.
+`commands`, `tools`, `rootfs`, `iso`, `package`, `image`.
 
 `all` compile dans l'ordre : noyau → BusyBox → util-linux → Parted → systemd → apt/dpkg → userspace Rust
 → commandes natives (`commands/`, une crate par commande, détectée automatiquement : `./newcmds.sh <nom>`)
@@ -64,6 +64,11 @@ Cibles : `all` (défaut), `fast`, `kernel`, `busybox`, `util-linux`, `parted`, `
 * `package` : les paquets de mise à jour `senbit-kernel` et `senbit-userspace` et leur dépôt APT dans
   `build/repo/` (nécessite un `devtool build` préalable ; hors de `all`). Voir [docs/UPDATES.md](../docs/UPDATES.md).
 * `apt` : apt + dpkg depuis le dépôt Debian distant (voir [docs/BUILD.md](../docs/BUILD.md)).
+* `--answers FICHIER` : un fichier de réponses pour l'installation sans questions
+  ([docs/INSTALLER.md](../docs/INSTALLER.md)). Avec `iso` (ou `all`), l'ISO s'installe toute seule ; avec
+  `image`, il produit une image disque prête à démarrer (`--image-size 20G`, `--uefi`) : la vraie ISO est lancée
+  dans QEMU avec un disque vide et le fichier, puis le disque est démarré une fois pour les tâches du premier
+  démarrage. L'ISO et l'image reçoivent un fichier `.sha256` à côté.
 
 ### `devtool run [--new] [--debug] [--fast] [--force] [-j N]`
 
@@ -81,6 +86,7 @@ BOOT=bios           # bios ou uefi
 ```
 
 * `--new` : supprime l'état de la VM et recrée le disque (tester l'installateur depuis zéro).
+* `--answers FICHIER` : donne un fichier de réponses à la VM (QEMU fw_cfg) : l'installation se fait sans question. `devtool run --new --answers web-01.toml` est le moyen le plus rapide d'essayer un fichier.
 * `--debug` : journal série dans `build/vm/qemu.log`, diagnostics UEFI, journaux OVMF/QEMU, `qemu-cmdline.txt`.
 * `--fast` : ne recompile que userspace/commandes/outils/rootfs/ISO.
 

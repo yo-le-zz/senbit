@@ -1,5 +1,7 @@
+mod answers;
 mod build;
 mod cache;
+mod checksum;
 mod config;
 mod deps;
 mod get;
@@ -66,6 +68,19 @@ enum Commands {
         /// Clear the smart-rebuild cache first: everything is rebuilt.
         #[arg(long)]
         force: bool,
+
+        /// Answers file for an unattended installation (docs/INSTALLER.md): with `iso`, the ISO
+        /// installs by itself; with `image`, it makes the disk image.
+        #[arg(long, value_name = "FILE")]
+        answers: Option<PathBuf>,
+
+        /// Size of the disk image (`build image`).
+        #[arg(long, value_name = "SIZE", default_value = "10G")]
+        image_size: String,
+
+        /// Build the image with UEFI firmware instead of BIOS (`build image`).
+        #[arg(long)]
+        uefi: bool,
     },
 
     /// List the Senbit native commands (commands/<name>/) or regenerate
@@ -93,6 +108,10 @@ enum Commands {
         /// Number of make/cargo jobs (default: detected CPU count).
         #[arg(short = 'j', long)]
         jobs: Option<usize>,
+        /// Give an answers file to the VM (QEMU fw_cfg): the installation runs with no question.
+        /// With --new, a quick way to test an answers file.
+        #[arg(long, value_name = "FILE")]
+        answers: Option<PathBuf>,
     },
 }
 
@@ -120,7 +139,26 @@ fn main() -> ExitCode {
             target,
             jobs,
             force,
-        } => build::run(&paths, target, jobs, force),
+            answers,
+            image_size,
+            uefi,
+        } => {
+            // The build steps read these (see answers.rs).
+            if let Some(file) = answers {
+                match std::fs::canonicalize(&file) {
+                    Ok(absolute) => std::env::set_var(answers::ENV_ANSWERS, absolute),
+                    Err(error) => {
+                        eprintln!("{} {}: {error}", "Error:".red().bold(), file.display());
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            std::env::set_var(answers::ENV_IMAGE_SIZE, image_size);
+            if uefi {
+                std::env::set_var(answers::ENV_IMAGE_UEFI, "1");
+            }
+            build::run(&paths, target, jobs, force)
+        }
         Commands::Doctor => deps::doctor(&paths),
         Commands::Install => deps::install(&paths),
         Commands::Get { component } => get::run_get(&paths, component),
@@ -134,7 +172,19 @@ fn main() -> ExitCode {
             fast,
             force,
             jobs,
-        } => run_vm::run(&paths, new, debug, fast, force, jobs),
+            answers,
+        } => {
+            if let Some(file) = answers {
+                match std::fs::canonicalize(&file) {
+                    Ok(absolute) => std::env::set_var(answers::ENV_RUN_ANSWERS, absolute),
+                    Err(error) => {
+                        eprintln!("{} {}: {error}", "Error:".red().bold(), file.display());
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            run_vm::run(&paths, new, debug, fast, force, jobs)
+        }
     };
 
     match result {

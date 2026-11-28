@@ -350,6 +350,12 @@ pub fn run(
         .args(["-cdrom", &iso.to_string_lossy()])
         .args(&network_args);
 
+    // `--answers FILE`: the installer reads it through fw_cfg (no question asked).
+    if let Some(file) = crate::answers::run_answers()? {
+        cmd.args(["-fw_cfg", &format!("name=opt/senbit/install.toml,file={}", file.display())]);
+        ui::info(format!("Answers file given to the VM: {}", file.display()));
+    }
+
     // OVMF CODE: firmware en lecture seule.
     if let Some(fw) = &ovmf {
         cmd.args([

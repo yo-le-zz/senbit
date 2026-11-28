@@ -34,7 +34,7 @@ const NEW_ROOT: &str = "/newroot";
 /// (/etc/profile.d/senbit-bootreport.sh) and with the `bootreport` command.
 ///
 /// This function never returns Ok: it either execs systemd or fails.
-pub fn start_system(sys_disk: &str) -> Result<Infallible> {
+pub fn start_system(sys_disk: &str, recovery: bool) -> Result<Infallible> {
     // Before the root filesystem is mounted: repair what is safe to repair after a power cut
     // or a crash. It never stops the boot: the result goes to the boot report.
     log_info!("{}", "Checking the root filesystem...".cyan());
@@ -118,9 +118,14 @@ pub fn start_system(sys_disk: &str) -> Result<Infallible> {
         }
     }
 
+    if recovery {
+        log_info!("{}", "Recovery mode: systemd will start the rescue shell.".yellow());
+        report::warn("Recovery", "started in recovery mode from the ISO menu");
+    }
+
     log_info!("{}", "Starting systemd (PID 1)...".cyan());
     report::ok("systemd", "starting as PID 1");
     report::flush();
 
-    Err(exec_systemd())
+    Err(exec_systemd(recovery))
 }

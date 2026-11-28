@@ -347,7 +347,7 @@ const SYSTEMD: &str = "/usr/lib/systemd/systemd";
 /// the same PID 1 runs systemd.
 ///
 /// Only returns if the exec failed, and then always with an error.
-pub fn exec_systemd() -> anyhow::Error {
+pub fn exec_systemd(recovery: bool) -> anyhow::Error {
     match fs::metadata(SYSTEMD) {
         Ok(meta) if meta.is_file() && meta.permissions().mode() & 0o111 != 0 => {}
         Ok(_) => return anyhow!("{SYSTEMD} is not an executable file"),
@@ -358,6 +358,12 @@ pub fn exec_systemd() -> anyhow::Error {
 
     let mut command = Command::new(SYSTEMD);
     command.arg("--system");
+
+    // Recovery mode chosen from the ISO menu: a root shell with the services stopped, like the
+    // GRUB entry "Senbit (recovery)" of an installed system (systemd.unit=rescue.target).
+    if recovery {
+        command.arg("--unit=rescue.target");
+    }
 
     if debug {
         dump_mount_state();

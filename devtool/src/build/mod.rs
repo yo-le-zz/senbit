@@ -1,6 +1,7 @@
 pub mod apt;
 pub mod busybox;
 pub mod commands;
+pub mod image;
 pub mod initramfs;
 pub mod iso;
 pub mod kernel;
@@ -48,6 +49,9 @@ pub enum Target {
     /// Update packages (senbit-kernel, senbit-userspace) and their signed APT repository
     /// (build/repo). Not part of `all`: `devtool build package`, after a build.
     Package,
+    /// A ready-to-boot disk image (qcow2) installed from an answers file: `devtool build image
+    /// --answers FILE`, after a build. Not part of `all`.
+    Image,
 }
 
 /// Resolves the number of make/cargo jobs to use: the value given by the
@@ -98,7 +102,14 @@ pub fn run(p: &Paths, target: Target, jobs: Option<usize>, force: bool) -> Resul
             Commands => run_step("Senbit Commands", || commands::build(p, &mut cache, jobs)),
             Tools => run_step("Senbit Build Tools", || tools::build(p, jobs)),
             Rootfs => run_step("Senbit Root Filesystem", || rootfs::build(p)),
-            Iso => run_step("Senbit ISO", || iso::build(p)),
+            Iso => {
+                // The answers file is part of the root filesystem: a new one means a new rootfs.
+                if crate::answers::from_env().is_some() {
+                    run_step("Senbit Root Filesystem", || rootfs::build(p))?;
+                }
+                run_step("Senbit ISO", || iso::build(p))
+            }
+            Image => run_step("Senbit disk image", || image::build(p)),
             Package => run_step("Senbit update packages", || package::build(p)),
             All => {
                 run_step("Linux Kernel", || {

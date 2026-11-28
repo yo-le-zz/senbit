@@ -7,6 +7,7 @@ webpage/
 ├── index.html              home
 ├── architecture/index.html layers, userspace, boot sequence
 ├── install/index.html      the installer
+├── deploy/index.html       unattended installation, answers file, images
 ├── updates/index.html      apt updates, snapshots, rollback
 ├── roadmap/index.html      every phase
 ├── develop/index.html      devtool, building, QEMU

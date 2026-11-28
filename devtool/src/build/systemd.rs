@@ -122,6 +122,12 @@ const ENABLED_UNITS: &[(&str, &str, &str)] = &[
         "senbit-firewall.service",
         "senbit-firewall.service",
     ),
+    // First-boot provisioning: runs only when the installer left tasks (answers file).
+    (
+        "multi-user.target.wants",
+        "senbit-provision.service",
+        "senbit-provision.service",
+    ),
     // Counts the modified Senbit files once per boot, for the login banner.
     (
         "multi-user.target.wants",
@@ -724,6 +730,8 @@ pub fn install_into_rootfs(p: &Paths, rootfs: &Path) -> Result<()> {
         "usr/sbin/rollback",
         "usr/sbin/snapshot",
         "usr/lib/senbit/firewall",
+        "usr/lib/senbit/repair",
+        "usr/lib/senbit/provision",
         "usr/lib/senbit/integrity-check",
     ] {
         let path = rootfs.join(script);

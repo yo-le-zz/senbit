@@ -28,8 +28,10 @@ Recovery
 
 - ● **Recovery boot entry** in GRUB: boots to a root shell (systemd `rescue.target`); it does not count as
   a failed boot
-- ● **Repair from the ISO**: the ISO has an entry "Senbit (repair an installed system)": it finds the
-  installed Senbit, checks its filesystem (fully on request), mounts it and gives a root shell inside it
+- ● **Repair from the ISO**: the ISO finds an installed Senbit (even without `/usr`) and offers to boot it,
+  boot it in recovery mode, repair it or install again. Repair uses the ISO's own tools: it restores missing
+  system files from the ISO, reinstalls the Senbit packages from the update site, restores `/etc` from a
+  snapshot, rewrites the boot menu, opens a shell. The GRUB entry only shows when a system is installed
 - ● **`snapshot` command**: `create`, `list`, `show`, `restore`, `delete` for the configuration (`/etc`), the
   package list and a record of the boot files; apt takes one before every upgrade
 - ● **Filesystem check** (`e2fsck -p`) of the root partition at every boot, before it is mounted; the result
@@ -67,15 +69,28 @@ from the ISO, a configuration change is undone with `snapshot restore`, `sudo pa
 back on its feet, a fresh install has a firewall, `bootreport --ports` lists what listens on the network,
 and a modified packaged file is reported at the next login.
 
-## 0.7 — Declarative deployment
+## 0.7 — Declarative deployment (in progress)
 
-**Goal: install the same server twice, without answering questions.**
+**Goal: install the same server twice, or a hundred times, without answering questions.**
+Details in [INSTALLER.md](INSTALLER.md), example in [examples/senbit-install.example.toml](examples/senbit-install.example.toml).
 
-- [ ] **Unattended install** from an answers file (disk, accounts, hostname, network, locale), read from the
-  kernel command line or from a second disk
-- [ ] **Export** of the answers of an installation to that file, so that a machine can be reinstalled the same way
-- [ ] **VM disk image** (`devtool build image`): a ready-to-boot qcow2 with the answers file injected
-- [ ] Published checksum for every ISO and image
+Written, **to be tested in a VM**:
+
+- ● **Unattended install** from an answers file, given four ways: kernel command line (URL, device or path),
+  QEMU `fw_cfg`, a disk or USB stick, or baked into the ISO (`devtool build iso --answers`). Nothing is erased
+  without `confirm = "erase"`, a countdown can be cancelled, an installed Senbit is left alone unless `force`
+- ● **First-boot provisioning**: packages, services, files and commands, run once with the network up
+  (`senbit-provision.service`)
+- ● **Export** of the answers of every installation to `/etc/senbit/install.toml`, to install the same machine
+  again
+- ● **VM disk image** (`devtool build image --answers FILE`): the real ISO installs a disk in QEMU, the disk
+  boots once for the first-boot tasks, the result is a compressed qcow2
+- ● **Checksums**: a `.sha256` next to every ISO and image
+- ● `devtool run --new --answers FILE`: the quickest way to try an answers file
+
+Still to do:
+
+- [ ] Publish the ISO and its checksum with every release (a release workflow)
 
 **Done when:** one command creates a VM, installs Senbit with no question, and ends with a working login and
 SSH.

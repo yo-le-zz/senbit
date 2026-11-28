@@ -124,10 +124,37 @@ sudo snapshot delete NAME
   A snapshot holds `/etc`, the package list with versions, the dpkg state and a record of the boot files.
   apt takes one before every upgrade (the last 3 are kept). `restore` puts back the files the snapshot holds;
   files created since then stay. For the kernel and initramfs, use `rollback` ([UPDATES.md](UPDATES.md)).
-- **Repair from the ISO**: boot the ISO and choose "Senbit (repair an installed system)". It finds the
-  installed Senbit, runs the automatic filesystem check, offers a full one (`e2fsck -f -y`), mounts the
-  system and gives a root shell inside it (chroot) with `snapshot`, `rollback` and `apt` available. `exit`
-  unmounts everything and reboots. Nothing is changed until you do it yourself.
+- **The ISO knows about your installation.** When you boot the ISO on a machine that already has a Senbit,
+  it does not install over it blindly. It asks (and boots the installed system by itself after 5 seconds if
+  you type nothing):
+
+```text
+  1) Boot the installed Senbit              [default]
+  2) Boot it in recovery mode (a root shell, the services stopped)
+  3) Repair it (works even if system files are missing)
+  4) Install Senbit again (erases the disk you choose)
+```
+
+  Add `senbit.noprompt` to the ISO's kernel command line to skip the menu (scripts, test VMs). The
+  installation is recognized by files outside `/usr` (`/etc/senbit-release`, or the kernel and the
+  initramfs in `/boot`), so a system whose `/usr` was deleted is still found.
+- **Repair works with the ISO's own tools**, not the installed system's: its BusyBox, `cpio` and `apt`. It
+  mounts only the root partition on `/newroot`, runs the automatic filesystem check (and a full one if
+  asked), then `/usr/lib/senbit/repair` offers:
+  1. **Check** the essential files and report what is missing.
+  2. **Restore the missing system files** from the ISO (`/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`). It only
+     adds what is absent, keeps modes and the `sudo` setuid bit, and never touches `/etc`, `/var`, `/home`
+     or `/boot`.
+  3. **Restore all system files** from the ISO (overwrites), after a confirmation.
+  4. **Reinstall the Senbit packages** (`senbit-userspace`, `senbit-kernel`) downloaded from the update
+     site with `apt-get download`, unpacked on the system. Needs a network.
+  5. **Restore `/etc` from a snapshot** of the installed system.
+  6. **Rewrite the boot menu** (`/boot/grub/grub.cfg`).
+  7. **Open a shell**: inside the installed system when it still has a working shell, in the ISO's own
+     environment (with the system on `/newroot`) when it does not.
+
+  The GRUB menu of the ISO has a "Senbit (repair an installed system)" entry only when GRUB finds an
+  installed Senbit on a disk: on an empty machine there is nothing to repair, so it is not shown.
 - **Filesystem check at every boot**: `senbit-init` runs `e2fsck -p` on the root partition before mounting
   it. On a cleanly shut down filesystem it ends at once; after a power cut or a crash it repairs what is
   safe to repair. The result is in the boot report (`bootreport`): a warning means errors were found, and

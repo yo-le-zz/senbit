@@ -4,6 +4,7 @@ One file per version, written in the same style: what is new, what was tested, w
 
 | Version | File |
 |---|---|
+| 0.7.0 | [0.7.0.md](0.7.0.md) |
 | 0.6.0 | [0.6.0.md](0.6.0.md) |
 | 0.4.0 | [0.4.0.md](0.4.0.md) |
 | 0.3.0 | [0.3.0.md](0.3.0.md) |
