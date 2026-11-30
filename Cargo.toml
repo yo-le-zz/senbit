@@ -1,6 +1,6 @@
 [package]
 name = "senbit"
-version = "0.4.0"
+version = "0.9.0"
 edition = "2024"
 
 [[bin]]
@@ -23,4 +23,6 @@ inquire = "0.9.4"
 libc = "0.2.189"
 rand = "0.10.3"
 reqwest = { version = "0.13.5", features = ["blocking"] }
+serde = { version = "1", features = ["derive"] }
 tempfile = "3.27.0"
+toml = "0.8"

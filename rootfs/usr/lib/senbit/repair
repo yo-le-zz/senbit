@@ -1,0 +1,259 @@
+#!/bin/sh
+# repair - repair an installed Senbit with the tools of THIS system (the ISO), so that it works
+# even when the installed system lost its /usr or its basic commands.
+#
+#   repair ROOT                 menu (ROOT = where the installed system is mounted)
+#   repair ROOT check           list what is missing
+#   repair ROOT files           put back the system files that are missing (safe)
+#   repair ROOT files --all     overwrite ALL system files with the ones of this ISO
+#   repair ROOT packages        download the Senbit packages from the update site and unpack them
+#   repair ROOT config          restore /etc from a snapshot
+#   repair ROOT boot            rewrite the GRUB menu (/boot/grub/grub.cfg)
+#   repair ROOT shell           open a shell (inside the system if it still has one)
+#
+# Started by senbit-init in repair mode (src/system/repair.rs). Nothing here touches /etc, /home
+# or /var, except `config` (a snapshot you choose) and `boot` (the boot menu).
+
+root="${1:-/newroot}"
+action="${2:-menu}"
+live="${LIVE_ROOT:-/}"                 # the system this script runs from (the ISO)
+work="${REPAIR_TMP:-/tmp/repair}"
+
+# What a working system has, outside the places that would be lost together.
+ESSENTIAL_FILES="
+usr/lib/systemd/systemd
+usr/lib/x86_64-linux-gnu/libc.so.6
+usr/bin/busybox
+usr/bin/apt-get
+usr/bin/dpkg
+usr/bin/sudo
+usr/sbin/senbit-login
+usr/lib/senbit/grub-config
+usr/lib/senbit/boot-ok
+usr/sbin/rollback
+usr/sbin/snapshot
+etc/passwd
+etc/shadow
+etc/fstab
+etc/senbit-release
+boot/vmlinuz
+boot/initramfs.cpio.gz
+boot/grub/grub.cfg
+"
+# Merged /usr: these must be links to usr/... (tested without following them).
+ESSENTIAL_LINKS="bin sbin lib lib64"
+# Where the system files live (copied from the ISO). Never /etc, /var, /home, /boot.
+SYSTEM_DIRS="usr bin sbin lib lib64"
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'repair: %s\n' "$*" >&2; exit 1; }
+
+[ -d "$root" ] || die "$root is not a directory (is the installed system mounted?)"
+
+exists() { [ -e "$root/$1" ] || [ -L "$root/$1" ]; }
+
+# ---------------------------------------------------------------- check
+
+# Prints what is missing, one per line, and returns 1 when something is.
+do_check() {
+    missing=0
+    for f in $ESSENTIAL_FILES; do
+        exists "$f" || { say "  missing: /$f"; missing=$((missing + 1)); }
+    done
+    for l in $ESSENTIAL_LINKS; do
+        [ -L "$root/$l" ] || { say "  missing: /$l (must be a link to usr/$l)"; missing=$((missing + 1)); }
+    done
+    if [ "$missing" -eq 0 ]; then
+        say "  All the essential files are there."
+        return 0
+    fi
+    say "  $missing essential file(s) missing."
+    return 1
+}
+
+# ---------------------------------------------------------------- files
+
+list_tree() {
+    # $1 = base directory. Paths relative to it, sorted, only the system directories.
+    (cd "$1" && for d in $SYSTEM_DIRS; do
+        [ -e "$d" ] || [ -L "$d" ] && find "$d" -print
+    done) 2>/dev/null | LC_ALL=C sort
+}
+
+# Copies the paths listed in $1 (relative to $live) into $root, keeping modes, owners and links.
+# $2 = cpio flags. cpio is what BusyBox provides; tar is the fallback.
+copy_list() {
+    if command -v cpio >/dev/null 2>&1; then
+        (cd "$live" && cpio "$2" "$root" < "$1" >/dev/null)
+    else
+        (cd "$live" && tar -cf - --no-recursion -T "$1") | (cd "$root" && tar -xpf -)
+    fi
+}
+
+do_files() {
+    mkdir -p "$work" || die "cannot create $work"
+    list_tree "$live" > "$work/live.list"
+
+    if [ "$1" = "--all" ]; then
+        say "  Overwriting every system file with the one of this ISO..."
+        cp "$work/live.list" "$work/todo.list"
+        flags="-pdmu"
+    else
+        list_tree "$root" > "$work/installed.list"
+        LC_ALL=C comm -23 "$work/live.list" "$work/installed.list" > "$work/todo.list"
+        flags="-pdm"
+    fi
+
+    total="$(wc -l < "$work/todo.list")"
+    if [ "$total" -eq 0 ]; then
+        say "  Nothing to restore: no system file is missing."
+        return 0
+    fi
+
+    say "  Restoring $total entries (this can take a few minutes)..."
+    copy_list "$work/todo.list" "$flags" 2>"$work/copy.err" || {
+        say "  Some files could not be copied:"
+        sed 's/^/    /' "$work/copy.err" | head -n 10
+        return 1
+    }
+    sync
+    say "  Done."
+}
+
+# ---------------------------------------------------------------- packages
+
+do_packages() {
+    command -v apt-get >/dev/null 2>&1 || die "apt-get is not available in this environment"
+    mkdir -p "$work/lists/partial" "$work/cache/archives/partial" "$work/debs" || die "cannot create $work"
+
+    # The installed system's sources when it still has them, this ISO's otherwise.
+    etc="$live/etc"
+    [ -d "$root/etc/apt" ] && etc="$root/etc"
+    opts="-o Dir::State::lists=$work/lists -o Dir::Cache=$work/cache"
+    opts="$opts -o Dir::Etc::sourcelist=$etc/apt/sources.list -o Dir::Etc::sourceparts=$etc/apt/sources.list.d"
+    opts="$opts -o Dir::State::status=$live/var/lib/dpkg/status"
+
+    say "  Reading the package lists (network needed)..."
+    # shellcheck disable=SC2086
+    apt-get $opts update >"$work/apt.log" 2>&1 || {
+        say "  Cannot reach the update site:"
+        tail -n 5 "$work/apt.log" | sed 's/^/    /'
+        say "  Check the network, or use 'files' to repair from this ISO without a network."
+        return 1
+    }
+
+    say "  Downloading senbit-userspace and senbit-kernel..."
+    (cd "$work/debs" && rm -f ./*.deb && apt-get $opts download senbit-userspace senbit-kernel >"$work/apt.log" 2>&1) || {
+        tail -n 5 "$work/apt.log" | sed 's/^/    /'
+        say "  The packages could not be downloaded."
+        return 1
+    }
+
+    for deb in "$work"/debs/*.deb; do
+        [ -f "$deb" ] || continue
+        say "  Unpacking $(basename "$deb")..."
+        dpkg-deb -x "$deb" "$root" || { say "  Cannot unpack $deb"; return 1; }
+    done
+    sync
+    say "  Done. Once the system starts, run: sudo apt install --reinstall senbit-userspace senbit-kernel"
+    say "  so that dpkg knows these versions."
+}
+
+# ---------------------------------------------------------------- config (snapshots)
+
+do_config() {
+    snaps="$root/var/lib/senbit/snapshots"
+    command -v snapshot >/dev/null 2>&1 || { say "  The snapshot command is not available here."; return 1; }
+    if ! ls -1d "$snaps"/*/ >/dev/null 2>&1; then
+        say "  No snapshot in the installed system ($snaps)."
+        return 1
+    fi
+    export SNAPSHOT_ROOT="$root" SNAPSHOT_DIR="$snaps"
+    snapshot list
+    printf 'Snapshot to restore (name, empty to cancel): '
+    read -r name
+    [ -n "$name" ] || { say "  Nothing changed."; return 0; }
+    snapshot restore "$name"
+}
+
+# ---------------------------------------------------------------- boot menu
+
+do_boot() {
+    [ -f "$root/etc/fstab" ] || { say "  /etc/fstab is missing: cannot find the root partition UUID."; return 1; }
+    uuid="$(sed -n 's/^UUID=\([^ ]*\) \/ .*/\1/p' "$root/etc/fstab" | head -n 1)"
+    [ -n "$uuid" ] || { say "  No 'UUID=... /' line in /etc/fstab."; return 1; }
+
+    script="$root/usr/lib/senbit/grub-config"
+    [ -f "$script" ] || script="$live/usr/lib/senbit/grub-config"
+    [ -f "$script" ] || { say "  grub-config not found."; return 1; }
+
+    mkdir -p "$root/boot/grub"
+    ROOT="$root" sh "$script" "$uuid" && say "  Boot menu rewritten ($root/boot/grub/grub.cfg)."
+}
+
+# ---------------------------------------------------------------- shell
+
+bind_api() {
+    for d in dev proc sys run; do
+        mkdir -p "$root/$d" 2>/dev/null
+        mount --bind "/$d" "$root/$d" 2>/dev/null
+    done
+}
+
+do_shell() {
+    bind_api
+    if chroot "$root" /bin/sh -c true >/dev/null 2>&1; then
+        say "  Shell INSIDE the installed system. 'exit' to come back."
+        chroot "$root" /bin/sh
+    else
+        say "  The installed system has no usable shell: you are in the ISO's own environment."
+        say "  The installed system is mounted on $root."
+        (cd "$root" && sh)
+    fi
+}
+
+# ---------------------------------------------------------------- menu
+
+do_menu() {
+    say ""
+    say "Senbit repair: the installed system is mounted on $root"
+    say "Checking it with the tools of this ISO..."
+    do_check
+    while :; do
+        say ""
+        say "  1) Check the system files"
+        say "  2) Restore the missing system files from this ISO (safe)"
+        say "  3) Restore ALL system files from this ISO (overwrites)"
+        say "  4) Reinstall the Senbit packages from the update site (network)"
+        say "  5) Restore the configuration (/etc) from a snapshot"
+        say "  6) Rewrite the boot menu"
+        say "  7) Open a shell"
+        say "  0) Done: unmount and reboot"
+        printf 'Choice: '
+        read -r choice || return 0
+        case "$choice" in
+            1) do_check ;;
+            2) do_files ;;
+            3) printf 'This overwrites system files (not /etc, /var, /home). Continue? [y/N] '
+               read -r answer
+               case "$answer" in y|Y|yes|o|O|oui) do_files --all ;; *) say "  Nothing changed." ;; esac ;;
+            4) do_packages ;;
+            5) do_config ;;
+            6) do_boot ;;
+            7) do_shell ;;
+            0|"") return 0 ;;
+            *) say "  Unknown choice." ;;
+        esac
+    done
+}
+
+case "$action" in
+    menu) do_menu ;;
+    check) do_check ;;
+    files) do_files "$3" ;;
+    packages) do_packages ;;
+    config) do_config ;;
+    boot) do_boot ;;
+    shell) do_shell ;;
+    *) die "usage: repair ROOT [menu|check|files [--all]|packages|config|boot|shell]" ;;
+esac

@@ -1,10 +1,5 @@
 # System updates (Phase 3, Senbit 0.4.0)
 
-> Part of the [Senbit documentation](../README.md#documentation).
->
-> **Status: written and reviewed by hand, not tested in a VM yet.** Expect fixes after the first
-> real test.
-
 Senbit has **no update command of its own**. The system is updated with the real `apt`, exactly like
 any other package: the components of Senbit are Debian packages published in a signed APT repository.
 
@@ -36,7 +31,7 @@ administrator changed (`Dpkg::Options { "--force-confold"; }` in `/etc/apt/apt.c
 | Notice | `bootreport` shows `^ N update(s) available ... sudo apt upgrade` at login and in the full report. Nothing is asked at boot. |
 | Download + integrity | apt, with the SHA-256 sums of the signed `Release` and `Packages` files. |
 | Authenticity | GPG: `Release.gpg` / `InRelease`, key `/usr/share/keyrings/senbit-archive-keyring.gpg` (`Signed-By:`). |
-| Snapshot | `DPkg::Pre-Invoke` runs `/usr/lib/senbit/update-snapshot`: dpkg status, versions of `senbit-*`, boot files list, in `/var/lib/senbit/snapshots/<date>` (the last 3 are kept). The `.deb` files stay in `/var/cache/apt/archives`. |
+| Snapshot | `DPkg::Pre-Invoke` runs `/usr/lib/senbit/update-snapshot`, which calls `snapshot create --auto`: `/etc`, the package list, the dpkg state and a record of the boot files, in `/var/lib/senbit/snapshots/<date>` (the last 3 automatic ones are kept). Restore it with the `snapshot` command ([SYSTEM.md](SYSTEM.md)). |
 | Previous boot files | the `preinst` of `senbit-kernel` copies `/boot/vmlinuz` to `/boot/vmlinuz.old` and the initramfs to `/boot/initramfs.cpio.gz.old`. |
 | Notice refresh | `DPkg::Post-Invoke` runs `update-check --offline`. |
 
@@ -128,7 +123,7 @@ only; the images you build locally keep `[update] repository = ""` unless you se
 image that already points to the repository, set `repository` to the same URL in your `config.toml` and
 put the public key in `config/update/senbit-archive-keyring.gpg`.
 
-Not tested yet. The first run takes a long time (it compiles the kernel).
+The first run takes a long time (it compiles the kernel).
 
 ## Offline updates
 
@@ -147,7 +142,7 @@ Components: main
 Signed-By: /usr/share/keyrings/senbit-archive-keyring.gpg
 ```
 
-## Testing in the VM
+## Trying an update locally
 
 ```bash
 # on the host

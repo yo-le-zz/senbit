@@ -1,166 +1,166 @@
 # Roadmap
 
-> Part of the [Senbit documentation](../README.md#documentation).
+The roadmap is organized by **capability, not by date**: a version is released when its goal is reached.
+Each milestone is small on purpose, and is finished only when:
 
-The roadmap focuses on system capabilities rather than fixed release dates.
+- it works in a QEMU virtual machine, with BIOS and with UEFI firmware;
+- it is documented in `docs/`;
+- it is in the release notes (`docs/releases/`).
 
-## Phase 0 — Foundation 🏗️
+Priorities, set by the project owner: **recovery**, then **security**, then **declarative deployment**,
+then **real hardware**. Until then, the target stays QEMU.
 
-* [x] Repository structure
-* [x] Build system
-* [x] Linux kernel integration
-* [x] Minimal root filesystem
-* [x] Senbit PID 1
-* [x] QEMU boot
-* [x] BIOS boot
-* [x] UEFI boot
-* [x] Installation system
-* [x] User authentication
-* [x] Basic networking
-* [x] Interactive shell
-* [x] Native command system
-* [x] Logging system
-* [x] Shutdown infrastructure
-* [ ] Complete TTY/session management
+## Done
 
-## Phase 1 — Server Userspace 🖥️
+| Version | Subject |
+|---|---|
+| 0.1 – 0.3 | Foundation and server basics: build system (`devtool`), Linux kernel, `senbit-init`, BIOS and UEFI boot, installer, login, native commands, logging; real `apt` and `dpkg` with Debian 12 packages; systemd as PID 1, `systemctl`, `journalctl`, DHCP and static networking, SSH with `apt install openssh-server` |
+| 0.4 | System updates: `senbit-kernel` and `senbit-userspace` packages, signed update repository on GitHub Pages, `apt upgrade`, snapshot before an update, automatic rollback after 3 failed boots, the `rollback` command |
 
-* [x] Native `sudo`
-* [x] Native power-management commands
-* [x] Native logging
-* [x] `log` command
-* [x] Unix socket IPC
-* [x] Service definition format (systemd unit files, see [SERVICES.md](SERVICES.md))
-* [x] Service manager (systemd, started by Senbit's init)
-* [x] Service dependencies (`Requires=`, `Wants=`, `After=`, `Before=`)
-* [x] Service lifecycle management (`systemctl start|stop|restart|enable|disable|status`, `journalctl -u`)
-* [x] `systemctl` (the real one; works for normal users thanks to D-Bus)
-* [x] Standard administration commands, no Senbit-specific wrapper (`systemctl`, `journalctl`, `ip`, `apt`, `adduser`/`useradd`, `getent`)
-* [x] Static networking (asked by the installer, `/etc/network/interfaces`)
-* [x] SSH (`apt install openssh-server`: installed and started by the Debian package scripts)
+## 0.6 — Recovery and security (in progress)
 
-## Phase 2 — Package Ecosystem 📦
+**Goal: a Senbit that fails can be repaired without reinstalling, and a server that is safe by default.**
+Details in [SYSTEM.md](SYSTEM.md) (recovery), [SECURITY.md](SECURITY.md) and [API.md](API.md).
 
-* [x] Define Senbit package format (the Debian `.deb`, see [PACKAGES.md](PACKAGES.md))
-* [x] Study APT/dpkg reuse (reused as is: [PACKAGES.md](PACKAGES.md))
-* [x] Debian package compatibility (merged-/usr, glibc runtime, maintainer-script tools, system accounts, D-Bus)
-* [x] Package installation (`apt install curl postgresql`)
-* [x] Package removal (`apt remove`, `apt purge`, `apt autoremove`)
-* [x] Package updates (`apt update`, `apt upgrade`; the package lists are downloaded automatically at the first boot)
-* [x] Dependency management (apt's resolver, `apt --fix-broken install`)
-* [x] Repository management (`/etc/apt/sources.list.d/*.sources`)
-* [x] Package signatures (repositories verified by apt with GPG keys, `Signed-By:`)
-* [x] Standard `apt` / `dpkg` as the package manager (no Senbit-specific wrapper)
+Written, **to be tested in a VM**:
 
-## Phase 3 — System Updates 🔄
+Recovery
 
-Updates go through the real `apt` ([UPDATES.md](UPDATES.md)). **Written and reviewed, not tested in a VM yet.**
+- ● **Recovery boot entry** in GRUB: boots to a root shell (systemd `rescue.target`); it does not count as
+  a failed boot
+- ● **Repair from the ISO**: the ISO finds an installed Senbit (even without `/usr`) and offers to boot it,
+  boot it in recovery mode, repair it or install again. Repair uses the ISO's own tools: it restores missing
+  system files from the ISO, reinstalls the Senbit packages from the update site, restores `/etc` from a
+  snapshot, rewrites the boot menu, opens a shell. The GRUB entry only shows when a system is installed
+- ● **`snapshot` command**: `create`, `list`, `show`, `restore`, `delete` for the configuration (`/etc`), the
+  package list and a record of the boot files; apt takes one before every upgrade
+- ● **Filesystem check** (`e2fsck -p`) of the root partition at every boot, before it is mounted; the result
+  is in the boot report
+- ● **System API** ([API.md](API.md)): documented protocol, `ping` and `version` requests, a real
+  **`panic`** (command and request), and a panic hook for every native command and for `senbit-init`
+- ● **`panic=10`** on every kernel command line: after a kernel panic the machine reboots by itself, so
+  the boot counter and the rollback do their work
+- ● **Consoles and job control**: two more logins on Alt+F2 and Alt+F3 (`senbit-login@tty2`, `@tty3`).
+  Job control was already in the code (the shell gets its own session and controlling terminal)
 
-* [x] Version management (`Cargo.toml` → `/etc/senbit-release`, packages `senbit-kernel` and `senbit-userspace`)
-* [x] Update detection (daily timer, notice at login: `bootreport`)
-* [x] Update download (`apt update && apt upgrade`)
-* [x] Integrity verification (SHA-256 of the apt indexes)
-* [x] Authenticity verification (GPG-signed repository, `Release.gpg` / `InRelease`)
-* [x] Snapshot before update (`/var/lib/senbit/snapshots`, last 3 kept)
-* [x] Component-level updates (kernel/init and userspace are separate packages)
-* [x] Offline updates (`apt install ./x.deb` or a `file:` repository)
-* [x] Automatic rollback at boot (GRUB attempt counter, 3 tries)
-* [x] No Senbit-specific update command: `apt upgrade` is the update command
+Security
 
-## Phase 4 — Snapshots & Recovery ↩️
+- ● **Firewall**: nftables is part of the image; a default ruleset (inbound denied, SSH and DHCP allowed),
+  your own rules in `/etc/senbit/firewall.d/`, loaded by `senbit-firewall.service`
+- ● **Exposure report**: `bootreport --ports` lists the listening ports and the process behind each; the login
+  banner counts the ones reachable from the network
+- ● **File integrity**: the Senbit packages ship MD5 sums; `bootreport --verify` runs `dpkg --verify` on them,
+  and the login banner warns when a file was modified (checked once per boot)
+- ● **Hardening defaults**: sysctl settings (`50-senbit.conf`) and SSH defaults (no root login)
+- ● **`sudo` lockout** after five wrong passwords
+- ● **Opt-in automatic upgrades**: `senbit-auto-upgrade.timer`, off by default
 
-* [ ] Snapshot system
-* [ ] Configuration snapshots
-* [ ] Package snapshots
-* [ ] Service snapshots
-* [ ] Snapshot restoration
-* [ ] Snapshot integrity verification
-* [ ] Recovery mode
-* [ ] Boot recovery
-* [ ] Automatic rollback
+Still to do:
 
-## Phase 5 — Security & Monitoring 🛡️
+- [ ] Confirm Docker Engine networking in a VM (the kernel has the nftables and NAT options)
+- [ ] Integrity data for a fresh image: the sums are known to dpkg only after the first install through apt
 
-* [ ] Firewall
-* [ ] Linux capabilities management
-* [ ] Security auditing
-* [ ] Service exposure auditing
-* [ ] File integrity tracking
-* [ ] Security event management
-* [ ] Configuration validation
-* [ ] Security hardening
+Decision to take before this milestone is closed: snapshots of the *whole disk* need a filesystem that can
+do it (Btrfs, or LVM thin volumes). With ext4 only, the `snapshot` command covers configuration and boot
+files, not data. The milestone is planned for ext4 only.
 
-## Phase 6 — Deployment 🚀
+**Done when:** in a VM, a broken `/etc/fstab` or a deleted boot file is repaired from the recovery entry or
+from the ISO, a configuration change is undone with `snapshot restore`, `sudo panic` ends with the machine
+back on its feet, a fresh install has a firewall, `bootreport --ports` lists what listens on the network,
+and a modified packaged file is reported at the next login.
 
-* [ ] Declarative configuration
-* [ ] Automated installation
-* [ ] Automated system configuration
-* [ ] Automated package installation
-* [ ] Reproducible server deployment
-* [ ] Server fleet management
-* [ ] Remote administration
+## 0.7 — Declarative deployment (in progress)
 
-## Phase 7 — Multi-Architecture 🌍
+**Goal: install the same server twice, or a hundred times, without answering questions.**
+Details in [INSTALLER.md](INSTALLER.md), example in [examples/senbit-install.example.toml](examples/senbit-install.example.toml).
 
-### x86_64
+Written, **to be tested in a VM**:
 
-* [x] Initial support
+- ● **Unattended install** from an answers file, given four ways: kernel command line (URL, device or path),
+  QEMU `fw_cfg`, a disk or USB stick, or baked into the ISO (`devtool build iso --answers`). Nothing is erased
+  without `confirm = "erase"`, a countdown can be cancelled, an installed Senbit is left alone unless `force`
+- ● **First-boot provisioning**: packages, services, files and commands, run once with the network up
+  (`senbit-provision.service`)
+- ● **Export** of the answers of every installation to `/etc/senbit/install.toml`, to install the same machine
+  again
+- ● **VM disk image** (`devtool build image --answers FILE`): the real ISO installs a disk in QEMU, the disk
+  boots once for the first-boot tasks, the result is a compressed qcow2
+- ● **Checksums**: a `.sha256` next to every ISO and image
+- ● `devtool run --new --answers FILE`: the quickest way to try an answers file
 
-### ARM64
+- ● The ISO and its checksum are published with every release (see 0.9)
 
-* [ ] Kernel support
-* [ ] Userspace build
-* [ ] Initramfs build
-* [ ] QEMU support
-* [ ] Image generation
-* [ ] Installation testing
+**Done when:** one command creates a VM, installs Senbit with no question, and ends with a working login and
+SSH.
 
-### Other architectures
+## 0.8 — Real hardware (in progress)
 
-* [ ] Evaluate RISC-V
-* [ ] Evaluate ARM32
-* [ ] Define officially supported architectures
+**Goal: boot and install on one physical x86_64 machine.** Details in [HARDWARE.md](HARDWARE.md).
 
----
+Written, **to be tested on a real machine**:
 
-# 🔭 Long-Term Vision
+- ● **Drivers**: the kernel has the storage (SATA, NVMe, SD, USB), USB, wired network (Intel, Realtek, Broadcom,
+  Mellanox and more, USB adapters), UEFI and server platform options, built in
+- ● **`bootreport --hardware`**: machine, UEFI/BIOS and Secure Boot, disks, network cards with their driver, PCI
+  devices without a driver, USB devices, firmware the kernel could not load (with its Debian package)
+- ● **Firmware policy**: none shipped, opt-in with `non-free-firmware`; what that cannot cover is documented
+- ● **What is not supported** is written down (Secure Boot, Wi-Fi, graphics, encryption)
+- ● **Test procedure** and a table of the machines tried, USB stick instructions
 
-The long-term goal is to make Senbit a complete server operating platform.
+- ● The power button powers the machine off (see 0.9)
 
-A server should eventually be manageable through a predictable lifecycle:
+Still to do:
 
-```text
-             Deploy
-               │
-               ▼
-           Configure
-               │
-               ▼
-              Run
-               │
-               ▼
-           Monitor
-               │
-               ▼
-            Update
-               │
-               ▼
-            Verify
-               │
-          ┌────┴────┐
-          ▼         ▼
-       Success    Failure
-          │         │
-          ▼         ▼
-       Continue   Rollback
-```
+- [ ] A first machine tried, and its line in the table
+- [ ] The drivers that the first tests show are missing
 
-Senbit should make server operations:
+**Done when:** a complete installation, a reboot, an update and a rollback were done on a physical machine.
 
-* Predictable
-* Automatable
-* Observable
-* Recoverable
-* Reproducible
+## 0.9 — Releases and daily comfort (in progress)
 
-The project will continue building around the Linux ecosystem rather than attempting to replace it.
+**Goal: a release that ships by itself, and the small things that make testing faster.**
+
+Written, **to be tested**:
+
+- ● **Releases**: on a version tag, the build workflow attaches the ISO and its SHA-256 to a **draft** GitHub
+  release, with `docs/releases/<version>.md` as its text. You check it, then publish it
+- ● **The power button** (ACPI) powers the machine off: `senbit-login` reads the key event, nothing to install.
+  In QEMU, `system_powerdown` in the monitor presses it
+- ● **`devtool run --iso`** boots the ISO that is already built, rebuilding nothing (`--iso FILE` for another one)
+- ● **Passwords in clear in an answers file**: the installer hashes them when it installs; the installed system and
+  the answers it saves only hold hashes
+
+**Done when:** a version tag produces a draft release with the ISO, and a short press of the power button in a VM
+shuts the system down.
+
+## Later, not planned
+
+Ideas, with no order and no date: other architectures, management of several machines, remote
+administration, a declarative configuration of the running system (beyond the install), Btrfs or LVM
+snapshots of the whole disk. They are taken up only when the milestones above are done.
+
+### ARM64 and the Raspberry Pi 5
+
+Senbit runs on **x86_64 only** today: it does not boot on a Raspberry Pi. What a port needs, so that the cost is
+known before it is decided:
+
+- **Kernel**: an `arm64` build with the Pi 5 device tree (`bcm2712-rpi-5-b`). The RP1 chip, which carries the
+  Ethernet, the USB ports and the GPIO of the Pi 5, is only partly in mainline kernels: what the pinned
+  version covers has to be checked, and the Raspberry Pi fork may be needed.
+- **Userspace**: the Rust crates (`aarch64-unknown-linux-musl`), BusyBox, util-linux, Parted, systemd and
+  apt/dpkg built or fetched for `arm64`. `devtool` assumes x86_64 in many places (paths, targets, the Debian
+  architecture) and builds on the host: cross-compiling, or building on an ARM machine, has to be chosen.
+- **Boot**: a Pi has no BIOS, UEFI or GRUB. Its firmware reads a FAT partition (`config.txt`, `cmdline.txt`, the
+  kernel, the device tree, the initramfs). The boot counter, the "previous version" entry and the recovery entry
+  of 0.6.0 are GRUB features: the Pi firmware's `tryboot` would replace them.
+- **Installer and media**: no ISO. A bootable SD card or USB disk image that runs the installer, and a new boot
+  mode in the installer (detected from the device tree).
+- **Tests**: QEMU can run an `arm64` Senbit (kernel, userspace, installer) without a Pi, but not the Pi's own
+  firmware, RP1 or boot: those need the real board.
+
+## Always
+
+- Documentation kept in line with the code, and release notes for every version.
+- `cargo test` and the build in GitHub Actions stay green.
+- No Senbit-specific command where a standard one exists: `rollback` and `snapshot` are the exceptions,
+  because nothing standard does the job.

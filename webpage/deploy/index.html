@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Deploy — Senbit</title>
+    <meta name="description" content="Install Senbit with no question: an answers file, four ways to give it, first-boot provisioning and disk images.">
+    <meta name="color-scheme" content="dark light">
+    <link rel="canonical" href="https://senbit.pages.dev/deploy/">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Deploy — Senbit">
+    <meta property="og:description" content="Install Senbit with no question: an answers file, four ways to give it, first-boot provisioning and disk images.">
+    <meta property="og:url" content="https://senbit.pages.dev/deploy/">
+    <link rel="icon" href="/assets/favicon.png" type="image/png">
+    <link rel="stylesheet" href="/assets/site.css">
+    <script src="/assets/init.js"></script>
+    <script src="/assets/site.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap bar">
+        <a class="brand" href="/">
+          <img src="/assets/logo.png" alt="" width="30" height="33">
+          Senbit
+        </a>
+        <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+        <nav id="site-nav" class="site-nav" aria-label="Main">
+          <a href="/">Home</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/install/">Installer</a>
+          <a href="/deploy/" aria-current="page">Deploy</a>
+          <a href="/updates/">Updates</a>
+          <a href="/roadmap/">Roadmap</a>
+          <a href="/develop/">Develop</a>
+          <a href="https://github.com/yo-le-zz/senbit">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="page-title">
+        <div class="wrap">
+          <h1>Deploy</h1>
+          <p class="intro">
+            Describe a machine in one file. Start the ISO: it installs, reboots, then installs the
+            packages, starts the services and runs your commands. Nobody answers anything.
+          </p>
+          <p class="note">Written for 0.7.0, to be tested in a VM.</p>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>The answers file</h2>
+          <pre class="code"><code>[install]
+confirm = "erase"            # required: without it, nothing is erased
+disk = "/dev/vda"
+
+[system]
+hostname = "web-01"
+keyboard = "fr"
+
+[accounts]
+root_password_hash = "$6$..."     # openssl passwd -6
+[accounts.user]
+name = "admin"
+password_hash = "$6$..."
+
+[provision]                       # the first boot
+packages = ["openssh-server", "nginx"]
+enable = ["ssh.service", "nginx.service"]</code></pre>
+          <p class="note">
+            A complete commented example:
+            <a href="https://github.com/yo-le-zz/senbit/blob/main/docs/examples/senbit-install.example.toml">senbit-install.example.toml</a>.
+            The installer also writes the answers of every installation to <code>/etc/senbit/install.toml</code>:
+            install one machine by hand, copy that file, install a hundred more.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>Four ways to give it to a machine</h2>
+          <div class="grid two">
+            <article class="card reveal">
+              <h3>Kernel command line</h3>
+              <p><code>senbit.answers=https://host/web-01.toml</code>, a device, or a path. One generic ISO, PXE or a boot menu, one address per machine.</p>
+            </article>
+            <article class="card reveal">
+              <h3>QEMU fw_cfg</h3>
+              <p><code>-fw_cfg name=opt/senbit/install.toml,file=web-01.toml</code>. Virtual machines, no extra disk, no network.</p>
+            </article>
+            <article class="card reveal">
+              <h3>A disk or a USB stick</h3>
+              <p><code>senbit-install.toml</code> at its root. Hardware without network, a rack, a stick per profile.</p>
+            </article>
+            <article class="card reveal">
+              <h3>In the ISO</h3>
+              <p><code>devtool build iso --answers web-01.toml</code>. One ISO per profile: start it and it installs.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>Safe by design</h2>
+          <ul class="checks plain">
+            <li>Nothing is erased unless the file says <code>confirm = "erase"</code>.</li>
+            <li>A countdown shows what will be erased, and Enter cancels it.</li>
+            <li>A machine that already has a Senbit is left alone, unless <code>force = true</code>.</li>
+            <li>A file with a mistake is refused with the reason, and the interactive installer starts.</li>
+            <li>Passwords: in clear (the installer hashes them) or as SHA-512 hashes. The installed system only holds hashes.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>A disk image instead</h2>
+          <div class="cmd"><code>./scripts/devtool build</code><button type="button" data-copy="./scripts/devtool build">Copy</button></div>
+          <div class="cmd"><code>./scripts/devtool build image --answers web-01.toml</code><button type="button" data-copy="./scripts/devtool build image --answers web-01.toml">Copy</button></div>
+          <p>
+            The real ISO installs a disk in QEMU, then the disk boots once so that the packages, services and
+            commands are done <strong>inside the image</strong>. You get a compressed qcow2 that boots ready, and its
+            <code>.sha256</code>. Details: <a href="https://github.com/yo-le-zz/senbit/blob/main/docs/INSTALLER.md">docs/INSTALLER.md</a>.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p><strong>Senbit</strong> &mdash; server infrastructure, built around Linux.</p>
+        <p>
+          Original code under the Apache License 2.0. The Linux kernel and the
+          third-party components keep their own licenses.
+        </p>
+        <p>
+          <a href="https://github.com/yo-le-zz/senbit">Repository</a> &middot;
+          <a href="https://github.com/yo-le-zz/senbit/discussions">Discussions</a> &middot;
+          <a href="https://github.com/yo-le-zz/senbit/releases">Releases</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

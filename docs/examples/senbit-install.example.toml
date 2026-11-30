@@ -1,0 +1,78 @@
+# Senbit answers file: everything the installer asks, written once.
+# Documentation: docs/INSTALLER.md ("Unattended installation").
+#
+# Every value below is the default unless it says "required". Remove what you do not need.
+
+[install]
+# REQUIRED to install without questions. Without it nothing is erased and the interactive
+# installer starts. Whoever writes this word accepts that the disk below is erased.
+confirm = "erase"
+
+# The disk to erase: "/dev/vda", "vda", or "auto" (the machine has exactly one disk).
+# A disk or USB stick that the file itself was read from is never picked by "auto".
+disk = "auto"
+
+# "entire-disk": erase and partition the disk. "partition": format an existing partition
+# (then `disk` is a partition, "/dev/vda2").
+layout = "entire-disk"
+
+# Install even if a Senbit is already installed on the machine (erasing it).
+force = false
+
+# true: reboot when done. false: power off (images, test VMs).
+reboot = true
+
+# Seconds to cancel on the console (press Enter) before the disk is erased. 0: no wait.
+countdown = 10
+
+[system]
+hostname = "web-01"
+keyboard = "fr"
+locale = "fr_FR.UTF-8"
+timezone = "Europe/Paris"
+
+[network]
+# "auto" (the machine has exactly one network card) or a name such as "eth0".
+interface = "auto"
+
+# "dhcp" (default) or "static".
+mode = "dhcp"
+# address = "192.168.1.10/24"
+# gateway = "192.168.1.1"
+# dns = ["1.1.1.1", "9.9.9.9"]
+
+[accounts]
+# Either a clear password, which the installer hashes when it installs (the installed system and
+# the answers it saves only hold the hash; this file itself stays readable, keep it private):
+#   root_password = "change-me"
+# or a ready SHA-512 hash:
+#   openssl passwd -6        or        mkpasswd -m sha-512
+root_password_hash = "$6$CHANGE$ME"
+
+[accounts.user]
+name = "admin"
+# password = "change-me"
+password_hash = "$6$CHANGE$ME"
+# home = "/home/admin"
+# shell = "/bin/sh"
+
+# What the FIRST BOOT does, once the network is up: senbit-provision.service.
+[provision]
+# Debian packages: apt-get install
+packages = ["openssh-server", "nginx"]
+# systemd units: systemctl enable --now
+enable = ["ssh.service", "nginx.service"]
+# Shell commands, run as root in this order after the packages and the services.
+# The first one that fails stops the rest, and the whole first boot is tried again.
+commands = [
+  "echo 'provisioned' > /var/lib/senbit-provisioned.txt",
+]
+# Power off when everything is done (the image build sets it for you).
+# poweroff = true
+
+# Files written to the new system DURING THE INSTALLATION, so that the packages installed at
+# the first boot find them (a package never replaces a file that is already there).
+[[provision.files]]
+path = "/etc/motd"
+content = "web-01: managed by Senbit\n"
+mode = "0644"

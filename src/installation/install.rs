@@ -16,6 +16,8 @@ use std::time::Instant;
 
 use crate::log_info;
 
+use crate::installation::answers::{ERASE_CONFIRMATION, ProvisionSection};
+use crate::installation::autoinstall::{self, Found};
 use crate::installation::bootloader::bootloader::{BootMode, setup_bootloader};
 use crate::installation::hostname::write_hostname;
 use crate::installation::local::local::apply_locale;
@@ -36,6 +38,8 @@ use crate::filesystem::fs::{mount, unmount};
 /// Résultat de l'installation (l'annulation n'est pas une erreur).
 pub enum Outcome {
     Installed,
+    /// Installed, and the answers file asks to power off instead of rebooting (images, test VMs).
+    InstalledPowerOff,
     Cancelled,
 }
 
@@ -84,8 +88,71 @@ impl Steps {
     }
 }
 
-/// Pose les questions, demande la confirmation finale, puis installe.
-pub fn install_system() -> Result<Outcome, String> {
+/// Le plan d'une installation sans questions, ou la raison pour laquelle elle est impossible.
+fn prepare_unattended(found: &Found) -> Result<InstallPlan, String> {
+    // The one condition to erase a disk without asking.
+    if found.answers.install.confirm != ERASE_CONFIRMATION {
+        return Err(format!(
+            "[install] confirm = \"{ERASE_CONFIRMATION}\" is missing: the installer never erases a disk without it"
+        ));
+    }
+    found.answers.into_plan(&found.exclude)
+}
+
+/// Résumé, puis compte à rebours. `true` : on installe ; `false` : annulé à la console.
+fn countdown(found: &Found, plan: &InstallPlan) -> bool {
+    println!(
+        "\n{} {}",
+        "Unattended installation".bold().cyan(),
+        format!("(answers: {})", found.source).dimmed()
+    );
+    plan.print_summary();
+
+    let seconds = found.answers.install.countdown;
+    if seconds == 0 {
+        return true;
+    }
+
+    println!(
+        "{}",
+        format!(
+            "ERASING in {seconds} seconds. Press Enter to cancel and answer the questions instead."
+        )
+        .yellow()
+        .bold()
+    );
+    // Nobody at the console (or no console at all): the timeout starts the installation.
+    crate::system::repair::read_line_within(seconds as i32).is_none()
+}
+
+/// Pose les questions, demande la confirmation finale, puis installe. Avec un fichier de
+/// réponses (voir autoinstall.rs), il n'y a ni questions ni confirmation : seulement le compte
+/// à rebours. Un fichier inutilisable est signalé, puis les questions sont posées.
+pub fn install_system(preloaded: Option<Found>) -> Result<Outcome, String> {
+    let found = match preloaded {
+        Some(found) => Some(Ok(found)),
+        None => autoinstall::find(),
+    };
+
+    match found {
+        Some(Ok(found)) => match prepare_unattended(&found) {
+            Ok(plan) => {
+                if countdown(&found, &plan) {
+                    apply(&plan, Some(&found.answers.provision))?;
+                    return Ok(if found.answers.install.reboot {
+                        Outcome::Installed
+                    } else {
+                        Outcome::InstalledPowerOff
+                    });
+                }
+                println!("{}", "Unattended installation cancelled.".yellow());
+            }
+            Err(message) => unattended_impossible(&message),
+        },
+        Some(Err(message)) => unattended_impossible(&message),
+        None => {}
+    }
+
     loop {
         let plan = InstallPlan::collect()?;
 
@@ -93,7 +160,7 @@ pub fn install_system() -> Result<Outcome, String> {
 
         match ask_decision(&plan)? {
             Decision::Install => {
-                apply(&plan)?;
+                apply(&plan, None)?;
                 return Ok(Outcome::Installed);
             }
             Decision::StartOver => {
@@ -105,8 +172,17 @@ pub fn install_system() -> Result<Outcome, String> {
     }
 }
 
-/// Applique le plan : à partir d'ici le disque est modifié.
-fn apply(plan: &InstallPlan) -> Result<(), String> {
+fn unattended_impossible(message: &str) {
+    println!(
+        "{} {message}",
+        "Unattended installation not possible:".yellow().bold()
+    );
+    println!("{}", "Switching to the interactive installer.".yellow());
+}
+
+/// Applique le plan : à partir d'ici le disque est modifié. `provision` : les tâches du
+/// premier démarrage (fichier de réponses), ou rien.
+fn apply(plan: &InstallPlan, provision: Option<&ProvisionSection>) -> Result<(), String> {
     let mut steps = Steps::new(plan.total_steps());
     let device = plan.target.device.as_str();
 
@@ -235,6 +311,15 @@ fn apply(plan: &InstallPlan) -> Result<(), String> {
 
     steps.begin("Setting the system permissions");
     set_sys_perms(mount_point).map_err(|e| format!("Failed to set sys perms: {}", e))?;
+    steps.done();
+
+    // ========================================================
+    // Answers and first-boot tasks
+    // ========================================================
+
+    steps.begin("Saving the answers (/etc/senbit/install.toml) and the first-boot tasks");
+    autoinstall::save_to_target(mount_point, plan, provision)
+        .map_err(|e| format!("Failed to save the answers: {}", e))?;
     steps.done();
 
     // ========================================================

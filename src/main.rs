@@ -12,6 +12,7 @@ mod utils;
 
 // imports
 use filesystem::{disk, fs};
+use installation::autoinstall;
 use installation::install;
 use kernel::alim;
 use system::entry;
@@ -24,12 +25,12 @@ fn clear() {
     }
 }
 
-fn yes_installation(sys_disk: &str) {
+fn yes_installation(sys_disk: &str, recovery: bool) {
     log_info!("{}", "Starting system initialization...".cyan());
 
     // start_system() replaces this process with systemd (exec): it can only
     // come back with an error.
-    match entry::start_system(sys_disk) {
+    match entry::start_system(sys_disk, recovery) {
         Err(e) => {
             kpanic!("Failed to start system: {:#}", e);
         }
@@ -37,12 +38,16 @@ fn yes_installation(sys_disk: &str) {
     }
 }
 
-fn no_installation() {
+fn no_installation(found: Option<autoinstall::Found>) {
     log_info!("{}", "Starting system installation...".cyan());
 
-    match install::install_system() {
+    match install::install_system(found) {
         Ok(install::Outcome::Installed) => {
             log_info!("{}", "Installation completed successfully.".green());
+        }
+        Ok(install::Outcome::InstalledPowerOff) => {
+            log_info!("{}", "Installation completed successfully. Powering off...".green());
+            alim::do_power_off();
         }
         Ok(install::Outcome::Cancelled) => {
             log_info!(
@@ -57,6 +62,9 @@ fn no_installation() {
 }
 
 fn main() {
+    // A Rust panic must show the Senbit panic screen, not kill PID 1 silently.
+    kernel::panic::install_hook();
+
     // PID 1 is responsible for setting the PATH environment variable
     unsafe {
         std::env::set_var(
@@ -81,6 +89,11 @@ fn main() {
     // too (the shell only loads it after login). /dev must be mounted first.
     system::init::console::load_font();
 
+    // Repair mode (ISO entry "repair an installed system"): never starts the system.
+    if system::repair::requested() {
+        system::repair::run();
+    }
+
     // disk detection
     log_info!("{}", "Detecting disks...".cyan());
 
@@ -88,11 +101,28 @@ fn main() {
     match installed {
         Some(p) => {
             log_info!("{}", format!("Senbit installed on {}", p).green());
-            yes_installation(&p);
+
+            // Started from the ISO with a system already installed: offer to boot it, to boot it
+            // in recovery mode, to repair it, or to install again. From the installed disk
+            // itself (the GRUB entries carry root=), there is nothing to ask.
+            if system::repair::menu_wanted() {
+                match autoinstall::find() {
+                    // An answers file with force = true: install again at once, no question.
+                    Some(Ok(found)) if found.answers.install.force => no_installation(Some(found)),
+                    _ => match system::repair::menu(&p) {
+                        system::repair::Choice::Boot => yes_installation(&p, false),
+                        system::repair::Choice::Recovery => yes_installation(&p, true),
+                        system::repair::Choice::Repair => system::repair::run_on(&p),
+                        system::repair::Choice::Reinstall => no_installation(None),
+                    },
+                }
+            } else {
+                yes_installation(&p, false);
+            }
         }
         None => {
             log_error!("{}", "No Senbit installation found.".red());
-            no_installation();
+            no_installation(None);
         }
     }
 

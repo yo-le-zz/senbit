@@ -1,0 +1,81 @@
+#!/bin/sh
+# First-boot provisioning: installs the packages, enables the services and runs the commands
+# that the answers file described ([provision], see docs/INSTALLER.md). Started once by
+# senbit-provision.service when /etc/senbit/provision.d exists and this was not done yet.
+#
+# /etc/senbit/provision.d/ (written by the installer, one item per line):
+#   packages    Debian packages          -> apt-get install
+#   enable      systemd units            -> systemctl enable --now
+#   commands    shell commands (root)    -> run in this order, stop at the first failure
+#   poweroff    (empty file)             -> power off when everything is done
+#
+# Done: /var/lib/senbit/provisioned is written and nothing runs again. Failed: the service is
+# restarted every 30 seconds (the network may simply not be up yet). The log is
+# /var/log/senbit/provision.log; `journalctl -u senbit-provision` shows the same.
+
+dir="${PROVISION_DIR:-/etc/senbit/provision.d}"
+state="${PROVISION_STATE:-/var/lib/senbit/provisioned}"
+log="${PROVISION_LOG:-/var/log/senbit/provision.log}"
+apt_get="${APT_GET:-apt-get}"
+systemctl="${SYSTEMCTL:-systemctl}"
+wait_seconds="${PROVISION_WAIT:-120}"
+
+mkdir -p "$(dirname "$log")" "$(dirname "$state")"
+
+# Progress lines: on the console (journal) AND in the log. The output of the tools themselves
+# (apt, systemctl, your commands) goes to the log only.
+say() { printf '[provision] %s\n' "$*" | tee -a "$log"; }
+
+[ -f "$state" ] && { say "already done on $(cat "$state")"; exit 0; }
+[ -d "$dir" ] || { say "nothing to do"; exit 0; }
+
+# --- packages ---------------------------------------------------------------
+
+if [ -s "$dir/packages" ]; then
+    say "waiting for the network (up to $wait_seconds s)..."
+    waited=0
+    until "$apt_get" update >/dev/null 2>&1; do
+        waited=$((waited + 5))
+        if [ "$waited" -ge "$wait_seconds" ]; then
+            say "FAILED: the package lists cannot be downloaded (no network?)"
+            exit 1
+        fi
+        sleep 5
+    done
+
+    packages="$(tr '\n' ' ' < "$dir/packages")"
+    say "installing: $packages"
+    # --force-confold: a file written by the answers file is never replaced by a package's.
+    # shellcheck disable=SC2086
+    DEBIAN_FRONTEND=noninteractive "$apt_get" install -y -o Dpkg::Options::=--force-confold $packages >>"$log" 2>&1 \
+        || { say "FAILED: apt-get install (see $log)"; exit 1; }
+fi
+
+# --- services ---------------------------------------------------------------
+
+if [ -s "$dir/enable" ]; then
+    while read -r unit; do
+        [ -n "$unit" ] || continue
+        say "enabling $unit"
+        "$systemctl" enable --now "$unit" >>"$log" 2>&1 \
+            || { say "FAILED: systemctl enable --now $unit (see $log)"; exit 1; }
+    done < "$dir/enable"
+fi
+
+# --- commands ---------------------------------------------------------------
+
+if [ -s "$dir/commands" ]; then
+    say "running the commands"
+    sh -e "$dir/commands" >>"$log" 2>&1 || { say "FAILED: a command returned an error (see $log)"; exit 1; }
+fi
+
+# --- done -------------------------------------------------------------------
+
+date '+%Y-%m-%d %H:%M:%S' > "$state"
+say "DONE: SENBIT-PROVISION-DONE"
+
+if [ -e "$dir/poweroff" ]; then
+    say "powering off"
+    "$systemctl" poweroff
+fi
+exit 0

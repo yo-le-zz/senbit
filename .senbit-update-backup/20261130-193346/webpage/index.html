@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Senbit — Server infrastructure, built around Linux</title>
+    <meta name="description" content="Senbit is a lightweight, secure, server-first operating system built around the Linux kernel, with a Rust userspace.">
+    <meta name="color-scheme" content="dark light">
+    <link rel="icon" href="/assets/favicon.png" type="image/png">
+    <link rel="stylesheet" href="/assets/site.css">
+    <script src="/assets/site.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap bar">
+        <a class="brand" href="/">
+          <img src="/assets/logo.png" alt="" width="30" height="33">
+          Senbit
+        </a>
+        <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+        <nav id="site-nav" class="site-nav" aria-label="Main">
+          <a href="/" aria-current="page">Home</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/install/">Installer</a>
+          <a href="/updates/">Updates</a>
+          <a href="/roadmap/">Roadmap</a>
+          <a href="/develop/">Develop</a>
+          <a href="https://github.com/yo-le-zz/senbit">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="wrap">
+          <p class="pill">Early development &middot; version <span data-version>0.4.0</span></p>
+          <h1>Server infrastructure, built around Linux.</h1>
+          <p class="lead">
+            Senbit is a lightweight, secure, server-first operating system. It keeps the
+            Linux kernel and its software ecosystem, and adds a small Rust userspace on top.
+          </p>
+          <p class="actions">
+            <a class="btn primary" href="/architecture/">How it works</a>
+            <a class="btn" href="/roadmap/">Roadmap</a>
+            <a class="btn" href="https://github.com/yo-le-zz/senbit">GitHub</a>
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <dl class="facts">
+            <div><dt>Published version</dt><dd><span data-version>0.4.0</span></dd></div>
+            <div><dt>Architecture</dt><dd>x86_64</dd></div>
+            <div><dt>Boot</dt><dd>BIOS and UEFI</dd></div>
+            <div><dt>Packages</dt><dd>apt / dpkg (Debian 12)</dd></div>
+            <div><dt>License</dt><dd>Apache 2.0</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>What works today</h2>
+          <p class="intro">
+            Senbit installs itself to disk, boots, brings up the network and logs you in.
+            It is developed and tested in QEMU, with BIOS and UEFI firmware. Physical
+            hardware comes later.
+          </p>
+          <div class="grid two">
+            <article class="card">
+              <h3>Working</h3>
+              <p class="note">Implemented and tested in QEMU.</p>
+              <ul class="checks">
+                <li class="done">Linux kernel, Rust PID 1 (<code>senbit-init</code>) starting systemd</li>
+                <li class="done">Interactive installer: BIOS and UEFI, MBR and GPT</li>
+                <li class="done">DHCP or static network, chosen at install time</li>
+                <li class="done">Users, password login, native <code>sudo</code></li>
+                <li class="done">Non-blocking boot with a boot report (<code>bootreport</code>)</li>
+                <li class="done"><code>apt install</code> with Debian 12 packages</li>
+                <li class="done">systemd services (<code>systemctl</code>, <code>journalctl</code>)</li>
+              </ul>
+            </article>
+            <article class="card">
+              <h3>Written, not tested in a VM yet</h3>
+              <p class="note">Version 0.4.0 &mdash; <a href="/updates/">system updates</a>.</p>
+              <ul class="checks">
+                <li class="todo">Updates through <code>apt upgrade</code> from a signed repository</li>
+                <li class="todo">Snapshot before each update</li>
+                <li class="todo">Automatic rollback after 3 failed boots</li>
+                <li class="todo">The <code>rollback</code> command</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>Built around the kernel, not instead of it</h2>
+          <p class="intro">
+            Senbit does not rewrite what Linux already does well. It keeps its own kernel
+            configuration, patches only with a concrete reason, and puts its own work in
+            the layers above.
+          </p>
+          <div class="stack">
+            <div class="layer"><strong>Server applications</strong><span>Docker, nginx, databases and other Linux software. Nothing is installed by default.</span></div>
+            <div class="layer accent"><strong>Senbit userspace</strong><span>Rust: init, login, installer, native commands, and the <code>devtool</code> build tool.</span></div>
+            <div class="layer"><strong>System infrastructure</strong><span>systemd, apt and dpkg, networking, updates and recovery.</span></div>
+            <div class="layer kernel"><strong>Linux kernel</strong><span>Processes, memory, networking, drivers, filesystems, security.</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>Explore</h2>
+          <div class="grid three">
+            <a class="card link" href="/architecture/"><h3>Architecture</h3><p>Layers, the Rust userspace and the boot sequence.</p></a>
+            <a class="card link" href="/install/"><h3>Installer</h3><p>How an installation goes, on BIOS and UEFI.</p></a>
+            <a class="card link" href="/updates/"><h3>Updates</h3><p>apt, snapshots, rollback and the update repository.</p></a>
+            <a class="card link" href="/roadmap/"><h3>Roadmap</h3><p>Every phase, by capability, not by date.</p></a>
+            <a class="card link" href="/develop/"><h3>Develop</h3><p>Build Senbit and run it in QEMU.</p></a>
+            <a class="card link" href="https://github.com/yo-le-zz/senbit"><h3>Contribute</h3><p>Rust, kernel work, tests, documentation, bug reports.</p></a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p><strong>Senbit</strong> &mdash; server infrastructure, built around Linux.</p>
+        <p>
+          Original code under the Apache License 2.0. The Linux kernel and the
+          third-party components keep their own licenses.
+        </p>
+        <p>
+          <a href="https://github.com/yo-le-zz/senbit">Repository</a> &middot;
+          <a href="https://github.com/yo-le-zz/senbit/discussions">Discussions</a> &middot;
+          <a href="https://github.com/yo-le-zz/senbit/releases">Releases</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

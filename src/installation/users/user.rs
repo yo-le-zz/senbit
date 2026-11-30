@@ -227,7 +227,7 @@ pub fn setup_users(mount_point: &Path, accounts: &AccountsPlan) -> Result<(), St
 
     log_info!("Creating root account...");
 
-    let root_user = User::new(
+    let mut root_user = User::new(
         "root".to_string(),
         0,
         0,
@@ -236,6 +236,11 @@ pub fn setup_users(mount_point: &Path, accounts: &AccountsPlan) -> Result<(), St
         &accounts.root_password,
     )
     .map_err(|e| format!("Failed to create root user: {}", e))?;
+
+    // A ready hash (answers file) replaces the one computed from the clear password.
+    if let Some(hash) = &accounts.root_hash {
+        root_user.password_hash = hash.clone();
+    }
 
     root_user
         .create(mount_point)
@@ -251,7 +256,7 @@ pub fn setup_users(mount_point: &Path, accounts: &AccountsPlan) -> Result<(), St
 
     log_info!("Creating user account...");
 
-    let user = User::new_auto(
+    let mut user = User::new_auto(
         mount_point,
         accounts.username.clone(),
         accounts.home.clone(),
@@ -259,6 +264,10 @@ pub fn setup_users(mount_point: &Path, accounts: &AccountsPlan) -> Result<(), St
         &accounts.user_password,
     )
     .map_err(|e| format!("User configuration failed: {}", e))?;
+
+    if let Some(hash) = &accounts.user_hash {
+        user.password_hash = hash.clone();
+    }
 
     user.create(mount_point)
         .map_err(|e| format!("Failed to create user account: {}", e))?;

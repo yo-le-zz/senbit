@@ -50,7 +50,7 @@ devtool run                    build, then boot in QEMU
 ### `devtool build [target] [-j N] [--force]`
 
 Targets: `all` (default), `fast`, `kernel`, `busybox`, `util-linux`, `parted`, `systemd`, `apt`, `rust`,
-`commands`, `tools`, `rootfs`, `iso`, `package`.
+`commands`, `tools`, `rootfs`, `iso`, `package`, `image`.
 
 `all` builds, in this order: kernel → BusyBox → util-linux → Parted → systemd → apt/dpkg → Rust userspace
 → native commands (`commands/`, one crate per command, detected automatically: `./newcmds.sh <name>`)
@@ -61,8 +61,12 @@ Targets: `all` (default), `fast`, `kernel`, `busybox`, `util-linux`, `parted`, `
 * `package`: the update packages `senbit-kernel` and `senbit-userspace` and their APT repository in
   `build/repo/` (needs a previous `devtool build`; not part of `all`). See [docs/UPDATES.md](../docs/UPDATES.md).
 * `apt`: apt + dpkg from the remote Debian repository (see [docs/BUILD.md](../docs/BUILD.md)).
+* `--answers FILE`: an answers file for unattended installation ([docs/INSTALLER.md](../docs/INSTALLER.md)).
+  With `iso` (or `all`) the ISO installs by itself; with `image` it builds a ready-to-boot disk image
+  (`--image-size 20G`, `--uefi`): the real ISO is booted in QEMU with an empty disk and the file, then the disk
+  is booted once for the first-boot tasks. The ISO and the image get a `.sha256` file next to them.
 
-### `devtool run [--new] [--debug] [--fast] [--force] [-j N]`
+### `devtool run [--new] [--debug] [--fast] [--force] [--iso [FILE]] [--answers FILE] [-j N]`
 
 Builds (target `all`, or `fast` with `--fast`), then boots Senbit in QEMU. `config/vm.config` (`KEY=value`):
 
@@ -78,8 +82,11 @@ BOOT=bios           # bios or uefi
 ```
 
 * `--new`: delete the VM state and recreate the disk (test the installer from scratch).
+* `--answers FILE`: give an answers file to the VM (QEMU fw_cfg): the installation runs with no question. `devtool run --new --answers web-01.toml` is the quickest way to try a file.
 * `--debug`: serial log in `build/vm/qemu.log`, UEFI diagnostics, OVMF/QEMU logs, `qemu-cmdline.txt`.
 * `--fast`: rebuild only userspace/commands/tools/rootfs/ISO.
+* `--iso`: boot the ISO that is already built and rebuild **nothing** (`devtool run --iso`); `--iso FILE` boots another
+  ISO. Combines with `--new` and `--answers`: `devtool run --iso --new --answers web-01.toml`.
 
 With `BOOT=uefi` the OVMF CODE/VARS pair is chosen as a coherent set and the NVRAM
 (`build/vm/OVMF_VARS.fd`) is checked at every run (recreated if incompatible; the old one is kept as

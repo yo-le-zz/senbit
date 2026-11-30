@@ -115,6 +115,36 @@ const ENABLED_UNITS: &[(&str, &str, &str)] = &[
         "senbit-dhcp@eth0.service",
         "senbit-dhcp@.service",
     ),
+    // Default firewall: loads /etc/senbit/firewall.nft once nftables is installed (the unit
+    // is skipped, with no effect on the boot, while /usr/sbin/nft does not exist).
+    (
+        "sysinit.target.wants",
+        "senbit-firewall.service",
+        "senbit-firewall.service",
+    ),
+    // First-boot provisioning: runs only when the installer left tasks (answers file).
+    (
+        "multi-user.target.wants",
+        "senbit-provision.service",
+        "senbit-provision.service",
+    ),
+    // Counts the modified Senbit files once per boot, for the login banner.
+    (
+        "multi-user.target.wants",
+        "senbit-integrity.service",
+        "senbit-integrity.service",
+    ),
+    // Two more consoles (Alt+F2, Alt+F3): the same login, without the API socket.
+    (
+        "multi-user.target.wants",
+        "senbit-login@tty2.service",
+        "senbit-login@.service",
+    ),
+    (
+        "multi-user.target.wants",
+        "senbit-login@tty3.service",
+        "senbit-login@.service",
+    ),
     // systemd's own ldconfig.service, made unconditional by the drop-in
     // ldconfig.service.d/10-senbit.conf: the library cache is rebuilt at every
     // boot and the service shows as "active (exited)". (It replaces Senbit's
@@ -698,6 +728,11 @@ pub fn install_into_rootfs(p: &Paths, rootfs: &Path) -> Result<()> {
         "usr/lib/senbit/update-check",
         "usr/lib/senbit/update-snapshot",
         "usr/sbin/rollback",
+        "usr/sbin/snapshot",
+        "usr/lib/senbit/firewall",
+        "usr/lib/senbit/repair",
+        "usr/lib/senbit/provision",
+        "usr/lib/senbit/integrity-check",
     ] {
         let path = rootfs.join(script);
         if path.is_file() {

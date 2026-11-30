@@ -56,8 +56,9 @@ pub enum Decision {
 /// Nombre d'étapes de l'installation (affiché « [3/14] »).
 pub fn count_steps(layout: Layout, boot_mode: BootMode) -> usize {
     // formatage root, montage, UUID, rootfs, comptes, hostname, langue,
-    // fuseau, réseau, bootloader, permissions, fin (sync + démontage + fsck)
-    let mut steps = 12;
+    // fuseau, réseau, bootloader, permissions, sauvegarde des réponses,
+    // fin (sync + démontage + fsck)
+    let mut steps = 13;
 
     if layout != Layout::ExistingPartition {
         steps += 1; // partitionnement

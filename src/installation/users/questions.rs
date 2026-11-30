@@ -73,8 +73,12 @@ pub fn ask_password(question: &str) -> Result<String> {
 /// deliberately does not implement Debug).
 pub struct AccountsPlan {
     pub root_password: String,
+    /// A ready SHA-512 hash (answers file): used instead of `root_password` when present.
+    pub root_hash: Option<String>,
     pub username: String,
     pub user_password: String,
+    /// Same for the user.
+    pub user_hash: Option<String>,
     pub home: String,
     pub shell: String,
 }
@@ -113,8 +117,10 @@ pub fn ask_accounts() -> Result<AccountsPlan> {
 
     Ok(AccountsPlan {
         root_password,
+        root_hash: None,
         username,
         user_password,
+        user_hash: None,
         home: home.trim().to_string(),
         shell: shell.trim().to_string(),
     })
