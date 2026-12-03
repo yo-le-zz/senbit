@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Stability — Senbit</title>
+    <meta name="description" content="What Senbit 1.x promises not to break, and how a version is tested before it is called stable.">
+    <meta name="color-scheme" content="dark light">
+    <link rel="canonical" href="https://senbit.pages.dev/stability/">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Stability — Senbit">
+    <meta property="og:description" content="What Senbit 1.x promises not to break, and how a version is tested before it is called stable.">
+    <meta property="og:url" content="https://senbit.pages.dev/stability/">
+    <link rel="icon" href="/assets/favicon.png" type="image/png">
+    <link rel="stylesheet" href="/assets/site.css">
+    <script src="/assets/init.js"></script>
+    <script src="/assets/site.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap bar">
+        <a class="brand" href="/">
+          <img src="/assets/logo.png" alt="" width="30" height="33">
+          Senbit
+        </a>
+        <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+        <nav id="site-nav" class="site-nav" aria-label="Main">
+          <a href="/">Home</a>
+          <a href="/architecture/">Architecture</a>
+          <a href="/install/">Installer</a>
+          <a href="/deploy/">Deploy</a>
+          <a href="/updates/">Updates</a>
+          <a href="/stability/" aria-current="page">Stability</a>
+          <a href="/roadmap/">Roadmap</a>
+          <a href="/develop/">Develop</a>
+          <a href="https://github.com/yo-le-zz/senbit">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="page-title">
+        <div class="wrap">
+          <h1>Stability</h1>
+          <p class="intro">
+            From 1.0.0, what is on this page does not change incompatibly for as long as the major version is 1.
+            A version is stable when it has passed the release process, and the tag that publishes it is pushed after.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>What 1.x keeps working</h2>
+          <div class="grid two">
+            <article class="card reveal">
+              <h3>Commands</h3>
+              <p><code>sudo</code>, <code>log</code>, <code>bootreport</code>, <code>snapshot</code>, <code>rollback</code>, <code>panic</code>, the power commands, <code>adduser</code> and <code>useradd</code> families, <code>findmnt</code>, <code>getent</code>: names, options, exit status.</p>
+            </article>
+            <article class="card reveal">
+              <h3>The system API</h3>
+              <p>The socket <code>/run/senbit.sock</code>, its requests and the shape of the answers.</p>
+            </article>
+            <article class="card reveal">
+              <h3>The answers file</h3>
+              <p>Format version 1 and every documented key. A file of another format is refused with a message.</p>
+            </article>
+            <article class="card reveal">
+              <h3>Files and updates</h3>
+              <p><code>/etc/senbit/</code>, the snapshots, the packages <code>senbit-kernel</code> and <code>senbit-userspace</code>, the <code>stable</code> repository, the boot menu entries and the boot counter.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>How a version earns it</h2>
+          <ol class="steps">
+            <li><strong>Unit tests and the build</strong></li>
+            <li><strong><code>devtool test</code>, in BIOS and in UEFI</strong><small>a real unattended installation in QEMU, the first boot, the self-test of the installed system, then the power button</small></li>
+            <li><strong>The checks a machine cannot do</strong><small>upgrade from the previous release, rollback, recovery, repair, real hardware</small></li>
+            <li><strong>The release notes, then the tag</strong><small>a draft release carries the ISO and its checksum; you publish it</small></li>
+          </ol>
+          <p class="note">
+            The promise: <a href="https://github.com/yo-le-zz/senbit/blob/main/docs/STABILITY.md">docs/STABILITY.md</a>.
+            The process: <a href="https://github.com/yo-le-zz/senbit/blob/main/docs/RELEASING.md">docs/RELEASING.md</a>.
+          </p>
+        </div>
+      </section>
+
+      <section>
+        <div class="wrap">
+          <h2>Versions</h2>
+          <ul class="checks plain">
+            <li><strong>Patch</strong> (1.0.1): fixes, nothing else.</li>
+            <li><strong>Minor</strong> (1.1.0): new features; everything above keeps working.</li>
+            <li><strong>Major</strong> (2.0.0): the only one that may break the promise, with a migration guide.</li>
+            <li>Something is deprecated one minor version before it is removed.</li>
+          </ul>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p><strong>Senbit</strong> &mdash; server infrastructure, built around Linux.</p>
+        <p>
+          Original code under the Apache License 2.0. The Linux kernel and the
+          third-party components keep their own licenses.
+        </p>
+        <p>
+          <a href="https://github.com/yo-le-zz/senbit">Repository</a> &middot;
+          <a href="https://github.com/yo-le-zz/senbit/discussions">Discussions</a> &middot;
+          <a href="https://github.com/yo-le-zz/senbit/releases">Releases</a>
+        </p>
+      </div>
+    </footer>
+  </body>
+</html>

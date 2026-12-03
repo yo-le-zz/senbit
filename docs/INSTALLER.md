@@ -76,8 +76,11 @@ packages = ["openssh-server", "nginx"]
 enable = ["ssh.service", "nginx.service"]
 ```
 
-Passwords are given as a SHA-512 hash (`password_hash`, starting with `$6$`). A clear `password` also works,
-but it then sits in the ISO or the image: `devtool` warns about it.
+Write the passwords in clear (`root_password`, `password`) if you like: **the installer hashes them when it
+installs**, so the installed system, and the `/etc/senbit/install.toml` it writes, only ever hold hashes. The
+answers file itself keeps them readable, so keep it private (it sits in the ISO, on the stick or on your
+server). To avoid that, give a SHA-512 hash instead (`root_password_hash`, `password_hash`, starting with
+`$6$`: `openssl passwd -6`).
 
 ### Four ways to give it to a machine
 

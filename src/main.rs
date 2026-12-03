@@ -44,9 +44,11 @@ fn no_installation(found: Option<autoinstall::Found>) {
     match install::install_system(found) {
         Ok(install::Outcome::Installed) => {
             log_info!("{}", "Installation completed successfully.".green());
+            kernel::kmsg::mark("senbit-init: Installation completed successfully");
         }
         Ok(install::Outcome::InstalledPowerOff) => {
             log_info!("{}", "Installation completed successfully. Powering off...".green());
+            kernel::kmsg::mark("senbit-init: Installation completed successfully");
             alim::do_power_off();
         }
         Ok(install::Outcome::Cancelled) => {

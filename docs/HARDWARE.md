@@ -13,7 +13,7 @@ where the results go.
 | Disks | SATA/AHCI, NVMe, SD/eMMC, USB disks (also UAS), virtio. The installer names NVMe/SD partitions (`nvme0n1p1`) correctly |
 | Network | Wired cards: Intel (e1000, e1000e, igb, igc, ixgbe, i40e, ice), Realtek (r8169, 8139), Broadcom (tg3, bnx2, bnx2x), Mellanox (mlx4, mlx5), NVIDIA (forcedeth), Marvell (sky2), VMware (vmxnet3), virtio; USB Ethernet adapters (CDC, ASIX, Realtek RTL8152) |
 | Console | The screen the firmware gives (UEFI GOP framebuffer or VGA text) and the keyboard: USB (all host controllers) and PS/2 |
-| Servers | IPMI, hardware sensors (coretemp, k10temp), watchdog, IOMMU, PCIe hot-plug. The ACPI power button is seen by the kernel but **nothing handles it by default** (`systemd-logind` is not part of Senbit): see below |
+| Servers | ACPI power button (a press powers off), IPMI, hardware sensors (coretemp, k10temp), watchdog, IOMMU, PCIe hot-plug |
 
 Drivers are built into the kernel (the root filesystem has no kernel modules): a card that is in the list
 works without anything to load. The list is `RECOMMENDED_CONFIG` in `devtool/src/build/kernel.rs`; an option
@@ -52,7 +52,7 @@ Do the steps in this order and note what fails. Each one is a line of the table 
 4. **Install**, then **reboot from the disk** (remove the stick).
 5. **Login**, then `sudo bootreport --hardware`: save the whole output (`... > hardware.txt`).
 6. **Network**: `bootreport` shows no network warning; `ping` reaches the gateway; `apt update` works.
-7. **Power button**: a short press does nothing until you install a handler (`sudo apt install acpid`); then it must shut the system down cleanly. Note which.
+7. **Power button**: a short press shuts the system down cleanly.
 8. **Updates and rollback**: `sudo apt upgrade`, `sudo rollback`; the **recovery** entry in the GRUB menu.
 9. **Reboot ten times**: it always comes back (the boot counter and the rollback must not trigger).
 
@@ -69,15 +69,9 @@ it. A card with "no driver", or a missing disk, is a driver to add to the kernel
 
 ## The power button
 
-The kernel sees the ACPI power button, but the program that reacts to it (`systemd-logind`, or `acpid`) is
-not part of Senbit: **a short press does nothing by default**. On a server, install `acpid`, or give it to an
-answers file:
-
-```toml
-[provision]
-packages = ["acpid"]
-enable = ["acpid.service"]
-```
+The kernel turns the ACPI power button into a key event, and `senbit-login` reads it: **a short press powers
+the machine off**, like the `poweroff` command (systemd stops every service in order first). It needs nothing
+installed. In QEMU, `system_powerdown` in the monitor is a press.
 
 ## Firmware
 

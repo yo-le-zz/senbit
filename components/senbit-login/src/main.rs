@@ -10,7 +10,8 @@
 //!      panic, ping, version: see docs/API.md). Only the main instance does it:
 //!      the ones started on other terminals (senbit-login@tty2.service) get
 //!      `--no-events`;
-//!   2. runs the login loop on the console (stdin/stdout are the console,
+//!   2. watches the ACPI power button (a press powers the machine off);
+//!   3. runs the login loop on the console (stdin/stdout are the console,
 //!      set up by systemd: StandardInput=tty-force, TTYPath=/dev/console).
 //!
 //! Any fatal error makes the process exit with a non-zero status; systemd
@@ -20,6 +21,7 @@
 mod log;
 
 mod accounts;
+mod button;
 mod console;
 mod events;
 mod login;
@@ -51,6 +53,9 @@ fn run() -> Result<()> {
             .name("senbit-events".into())
             .spawn(move || events::serve(listener))
             .context("failed to start the system event listener")?;
+
+        // The ACPI power button powers the machine off (nothing else in Senbit reads it).
+        button::watch();
     }
 
     login::run()

@@ -3,7 +3,9 @@ name: Publish updates
 # Builds Senbit, makes the update packages (senbit-kernel, senbit-userspace) and
 # publishes the APT repository (build/repo) on GitHub Pages of THIS repository:
 #   https://<owner>.github.io/<repository>
-# See docs/UPDATES.md. Runs when a version tag is pushed (git tag v0.4.1) or by hand.
+# On a version tag it also attaches the ISO and its checksum to a DRAFT GitHub release, with
+# docs/releases/<version>.md as its text: check it, then publish it by hand.
+# See docs/UPDATES.md. Runs when a version tag is pushed (git tag v0.9.0) or by hand.
 
 on:
   push:
@@ -12,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write      # the draft GitHub release that carries the ISO
   pages: write
   id-token: write
 
@@ -94,6 +96,33 @@ jobs:
 
       - name: Build the update packages
         run: ./scripts/devtool build package
+
+      # Only for a version tag (not for a manual run). The release stays a draft: nothing is
+      # public until you publish it. If the release already exists, the files are replaced.
+      - name: Attach the ISO to a draft GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          iso="iso/senbit.iso"
+          release_iso="iso/senbit-${version}-x86_64.iso"
+          cp "$iso" "$release_iso"
+          (cd iso && sha256sum "senbit-${version}-x86_64.iso" > "senbit-${version}-x86_64.iso.sha256")
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$release_iso" "${release_iso}.sha256" --clobber
+          else
+            notes="docs/releases/${version}.md"
+            if [ -f "$notes" ]; then
+              gh release create "$tag" --draft --title "Senbit ${version}" --notes-file "$notes" \
+                "$release_iso" "${release_iso}.sha256"
+            else
+              gh release create "$tag" --draft --title "Senbit ${version}" --generate-notes \
+                "$release_iso" "${release_iso}.sha256"
+            fi
+          fi
 
       # The root of the site would be a 404 page: add a small landing page.
       - name: Add a landing page

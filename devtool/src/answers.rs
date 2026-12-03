@@ -93,9 +93,10 @@ fn check(table: &Table, path: &Path) -> Result<()> {
                 .unwrap_or("")
         };
         if !clear.is_empty() {
-            ui::warn(format!(
-                "{}: a password in clear text ([{who}] {key}) goes into the ISO or the image. Prefer \
-                 the hash: openssl passwd -6 (password_hash).",
+            ui::info(format!(
+                "{}: [{who}] {key} is in clear text. The installer hashes it when it installs (the installed \
+                 system only holds the hash), but this file stays readable: keep it private, or use \
+                 password_hash (openssl passwd -6).",
                 path.display()
             ));
         }
@@ -127,8 +128,9 @@ pub fn bake_into(rootfs: &Path) -> Result<()> {
 
 /// The copy of the answers file that QEMU gives to the installer when an image is built: nobody
 /// is at the keyboard (no countdown), the machine powers off when it is done (so that QEMU ends),
-/// and so does the first boot once its tasks are done. Returns whether there is a first boot to run.
-pub fn prepare_for_image(source: &Path, destination: &Path) -> Result<bool> {
+/// and so does the first boot once its tasks are done (`power_off_after_first_boot`: `devtool test`
+/// keeps the machine up, to press its power button). Returns whether there is a first boot to run.
+pub fn prepare_for_image(source: &Path, destination: &Path, power_off_after_first_boot: bool) -> Result<bool> {
     let mut table = read_table(source)?;
     check(&table, source)?;
 
@@ -150,7 +152,7 @@ pub fn prepare_for_image(source: &Path, destination: &Path) -> Result<bool> {
     install.insert("countdown".to_string(), Value::Integer(0));
     install.insert("force".to_string(), Value::Boolean(true));
 
-    if first_boot {
+    if first_boot && power_off_after_first_boot {
         let provision = table
             .entry("provision")
             .or_insert_with(|| Value::Table(Table::new()))
@@ -181,6 +183,22 @@ mod tests {
     }
 
     #[test]
+    fn the_test_copy_keeps_the_machine_up() {
+        let dir = std::env::temp_dir().join(format!("senbit-answers-test-up-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("in.toml");
+        let destination = dir.join("out.toml");
+        std::fs::write(&source, "[install]\nconfirm = \"erase\"\n\n[provision]\ncommands = [\"true\"]\n").unwrap();
+
+        assert!(prepare_for_image(&source, &destination, false).unwrap());
+
+        let out = table(&std::fs::read_to_string(&destination).unwrap());
+        assert_eq!(section(&out, "provision").unwrap().get("poweroff"), None);
+        assert_eq!(section(&out, "install").unwrap().get("countdown").and_then(Value::as_integer), Some(0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_image_copy_never_waits_and_powers_off() {
         let dir = std::env::temp_dir().join(format!("senbit-answers-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -192,7 +210,7 @@ mod tests {
         )
         .unwrap();
 
-        assert!(prepare_for_image(&source, &destination).unwrap());
+        assert!(prepare_for_image(&source, &destination, true).unwrap());
 
         let out = table(&std::fs::read_to_string(&destination).unwrap());
         let install = section(&out, "install").unwrap();
@@ -204,7 +222,7 @@ mod tests {
 
         // Without "erase" an image is refused.
         std::fs::write(&source, "[install]\ndisk = \"auto\"\n").unwrap();
-        assert!(prepare_for_image(&source, &destination).is_err());
+        assert!(prepare_for_image(&source, &destination, true).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

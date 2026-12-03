@@ -9,6 +9,7 @@ webpage/
 ├── install/index.html      the installer
 ├── deploy/index.html       unattended installation, answers file, images
 ├── updates/index.html      apt updates, snapshots, rollback
+├── stability/index.html    what 1.x promises, how a version is tested
 ├── roadmap/index.html      every phase
 ├── develop/index.html      devtool, building, QEMU
 ├── 404.html                page not found

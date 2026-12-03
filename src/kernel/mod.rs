@@ -1,4 +1,5 @@
 pub mod alim;
+pub mod kmsg;
 pub mod panic;
 
 // Macro du kernel panic

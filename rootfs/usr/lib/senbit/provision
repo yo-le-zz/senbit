@@ -19,12 +19,20 @@ log="${PROVISION_LOG:-/var/log/senbit/provision.log}"
 apt_get="${APT_GET:-apt-get}"
 systemctl="${SYSTEMCTL:-systemctl}"
 wait_seconds="${PROVISION_WAIT:-120}"
+kmsg="${PROVISION_KMSG:-/dev/kmsg}"
 
 mkdir -p "$(dirname "$log")" "$(dirname "$state")"
 
 # Progress lines: on the console (journal) AND in the log. The output of the tools themselves
-# (apt, systemctl, your commands) goes to the log only.
-say() { printf '[provision] %s\n' "$*" | tee -a "$log"; }
+# (apt, systemctl, your commands) goes to the log only. DONE and FAILED are also written to the
+# kernel log at level 2, which the serial console always shows (devtool build image and
+# devtool test wait for them).
+say() {
+    printf '[provision] %s\n' "$*" | tee -a "$log"
+    case "$*" in
+        DONE*|FAILED*) printf '<2>[provision] %s\n' "$*" > "$kmsg" 2>/dev/null ;;
+    esac
+}
 
 [ -f "$state" ] && { say "already done on $(cat "$state")"; exit 0; }
 [ -d "$dir" ] || { say "nothing to do"; exit 0; }

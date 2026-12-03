@@ -12,6 +12,7 @@ mod patches;
 mod paths;
 mod proc;
 mod run_vm;
+mod smoke;
 mod ui;
 
 use std::path::PathBuf;
@@ -83,6 +84,15 @@ enum Commands {
         uefi: bool,
     },
 
+    /// The acceptance test of a release, in QEMU and with nobody at the keyboard: unattended
+    /// installation, first boot, the self-test of the installed system, and the power button.
+    /// Needs the ISO (`devtool build`). See docs/RELEASING.md.
+    Test {
+        /// Test with UEFI firmware (OVMF) instead of BIOS.
+        #[arg(long)]
+        uefi: bool,
+    },
+
     /// List the Senbit native commands (commands/<name>/) or regenerate
     /// commands/INDEX.md. Add a command with ./newcmds.sh <name>.
     #[command(name = "commands")]
@@ -112,6 +122,9 @@ enum Commands {
         /// With --new, a quick way to test an answers file.
         #[arg(long, value_name = "FILE")]
         answers: Option<PathBuf>,
+        /// Boot the ISO that is already built, rebuilding NOTHING. `--iso FILE` boots another ISO.
+        #[arg(long, num_args = 0..=1, value_name = "FILE", conflicts_with_all = ["fast", "force", "jobs"])]
+        iso: Option<Option<PathBuf>>,
     },
 }
 
@@ -160,6 +173,7 @@ fn main() -> ExitCode {
             build::run(&paths, target, jobs, force)
         }
         Commands::Doctor => deps::doctor(&paths),
+        Commands::Test { uefi } => smoke::run(&paths, uefi),
         Commands::Install => deps::install(&paths),
         Commands::Get { component } => get::run_get(&paths, component),
         Commands::Cmd { action } => match action.unwrap_or(CmdAction::List) {
@@ -173,6 +187,7 @@ fn main() -> ExitCode {
             force,
             jobs,
             answers,
+            iso,
         } => {
             if let Some(file) = answers {
                 match std::fs::canonicalize(&file) {
@@ -183,7 +198,7 @@ fn main() -> ExitCode {
                     }
                 }
             }
-            run_vm::run(&paths, new, debug, fast, force, jobs)
+            run_vm::run(&paths, new, debug, fast, force, jobs, iso)
         }
     };
 

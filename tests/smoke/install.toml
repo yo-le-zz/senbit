@@ -1,0 +1,38 @@
+# The answers file of `devtool test` (docs/RELEASING.md): a small, complete installation that
+# ends by running the self-test of the installed system.
+#
+# The passwords are written in clear on purpose: the installer hashes them, and the self-test
+# checks that root's password ends as a hash in /etc/shadow.
+
+version = 1
+
+[install]
+confirm = "erase"
+disk = "auto"
+
+[system]
+hostname = "smoke"
+keyboard = "us"
+locale = "en_US.UTF-8"
+timezone = "UTC"
+
+[network]
+interface = "auto"
+mode = "dhcp"
+
+[accounts]
+root_password = "smoke-test"
+
+[accounts.user]
+name = "smoke"
+password = "smoke-test"
+
+# The first boot runs the self-test. No package: the test must not depend on a download.
+[provision]
+commands = ["/usr/lib/senbit/selftest"]
+
+# Written during the installation: the self-test checks that it is there.
+[[provision.files]]
+path = "/etc/senbit-smoke-motd"
+content = "smoke\n"
+mode = "0644"

@@ -110,6 +110,7 @@ pub fn run(
     fast: bool,
     force: bool,
     jobs: Option<usize>,
+    existing_iso: Option<Option<PathBuf>>,
 ) -> Result<()> {
     let vm_config_path = p.vm_config();
     let vm_dir = p.vm_dir();
@@ -172,19 +173,30 @@ pub fn run(
         None => vm_dir.join("senbit.qcow2"),
     };
 
-    let iso = p.iso_dist();
+    // `--iso` boots the ISO that is already there (or the file given), building nothing.
+    let iso = match &existing_iso {
+        Some(Some(file)) => file.clone(),
+        _ => p.iso_dist(),
+    };
 
     let debug_log = vm_dir.join("qemu.log");
 
     ui::banner("Senbit Run");
     println!();
 
-    let target = if fast { Target::Fast } else { Target::All };
+    if existing_iso.is_some() {
+        ui::skip(format!("--iso: nothing is rebuilt, the ISO is used as it is ({})", iso.display()));
+    } else {
+        let target = if fast { Target::Fast } else { Target::All };
 
-    build::run(p, target, jobs, force)?;
+        build::run(p, target, jobs, force)?;
+    }
 
     if !iso.is_file() {
-        bail!("Senbit ISO not found:\n  {}", iso.display());
+        bail!(
+            "Senbit ISO not found:\n  {}\nBuild it with `devtool build`, or give another with `--iso FILE`.",
+            iso.display()
+        );
     }
 
     fs::create_dir_all(disk.parent().unwrap())?;

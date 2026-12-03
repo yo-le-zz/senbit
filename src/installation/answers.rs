@@ -33,9 +33,22 @@ use crate::utils::network::{detect_network_interfaces, filter_network_interfaces
 /// The word that allows the installer to erase a disk without asking.
 pub const ERASE_CONFIRMATION: &str = "erase";
 
+/// The version of the answers file format. Written at the top of every file, and checked when one
+/// is read: a file of another format is refused with a clear message instead of being half
+/// understood. The format of a major version of Senbit does not change incompatibly
+/// (docs/STABILITY.md).
+pub const FORMAT_VERSION: u32 = 1;
+
+fn format_version() -> u32 {
+    FORMAT_VERSION
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Answers {
+    /// First, before the sections: TOML writes plain values before tables.
+    #[serde(default = "format_version")]
+    pub version: u32,
     pub install: InstallSection,
     pub system: SystemSection,
     pub network: NetworkSection,
@@ -210,6 +223,14 @@ impl Answers {
 
     /// Everything that can be wrong in the file itself (nothing about the machine).
     pub fn validate(&self) -> Result<(), String> {
+        if self.version != FORMAT_VERSION {
+            return Err(format!(
+                "the answers file is in format {} and this installer reads format {FORMAT_VERSION} \
+                 (version = {FORMAT_VERSION} at the top of the file)",
+                self.version
+            ));
+        }
+
         let hostname = &self.system.hostname;
         if hostname.is_empty() || hostname.chars().any(|c| c.is_whitespace()) {
             return Err("system.hostname cannot be empty or contain spaces".to_string());
@@ -401,6 +422,7 @@ impl Answers {
         };
 
         Answers {
+            version: FORMAT_VERSION,
             install: InstallSection {
                 confirm: String::new(),
                 disk: plan.target.device.clone(),
@@ -496,6 +518,8 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = r#"
+version = 1
+
 [install]
 confirm = "erase"
 disk = "/dev/vda"
@@ -539,6 +563,25 @@ content = "web-01\n"
         assert!(answers.install.reboot);
         assert_eq!(answers.install.countdown, 10);
         assert!(answers.validate().is_ok());
+    }
+
+    #[test]
+    fn the_format_version_is_checked_and_defaults_to_the_current_one() {
+        // No version written: the current format.
+        let answers = Answers::parse(SAMPLE.replace("version = 1\n", "").as_str()).unwrap();
+        assert_eq!(answers.version, FORMAT_VERSION);
+        assert!(answers.validate().is_ok());
+
+        // Another format is refused, with the way to fix it.
+        let mut other = Answers::parse(SAMPLE).unwrap();
+        other.version = 2;
+        let message = other.validate().unwrap_err();
+        assert!(message.contains("format 2") && message.contains("version = 1"));
+
+        // The written file starts with the version, and reads back.
+        let text = Answers::parse(SAMPLE).unwrap().to_toml().unwrap();
+        assert!(text.starts_with("version = 1"));
+        assert_eq!(Answers::parse(&text).unwrap().version, 1);
     }
 
     #[test]

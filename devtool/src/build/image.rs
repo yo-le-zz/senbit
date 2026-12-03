@@ -31,7 +31,7 @@ use crate::proc;
 use crate::ui;
 
 /// Printed by senbit-init when the installation went through (src/main.rs).
-const INSTALL_DONE: &str = "Installation completed successfully";
+pub(crate) const INSTALL_DONE: &str = "Installation completed successfully";
 
 /// Printed by /usr/lib/senbit/provision when the first-boot tasks went through.
 const PROVISION_DONE: &str = "SENBIT-PROVISION-DONE";
@@ -61,7 +61,7 @@ pub fn build(p: &Paths) -> Result<()> {
     let raw = work.join("senbit-raw.qcow2");
     let output = work.join("senbit.qcow2");
 
-    let first_boot = answers::prepare_for_image(&source, &prepared)?;
+    let first_boot = answers::prepare_for_image(&source, &prepared, true)?;
 
     for old in [&raw, &output] {
         let _ = fs::remove_file(old);
@@ -70,20 +70,11 @@ pub fn build(p: &Paths) -> Result<()> {
     ui::info(format!("Creating the empty disk ({size})..."));
     proc::run(host::command("qemu-img").args(["create", "-f", "qcow2"]).arg(&raw).arg(&size))?;
 
-    // UEFI: one firmware and one NVRAM for the whole build, so that the boot entry written by the
-    // installation is still there at the first boot.
-    let firmware = if uefi {
-        let fw = ovmf::find_firmware()?;
-        let vars = work.join("OVMF_VARS.fd");
-        ovmf::prepare_nvram(&vars, &fw.vars_template)?;
-        Some((fw.code, vars))
-    } else {
-        None
-    };
+    let firmware = firmware(&work, uefi)?;
 
     // ---- 1. installation ----------------------------------------------------------------
     ui::info("Step 1/2: unattended installation in QEMU (the installer output follows)...");
-    let mut install = qemu(&raw, firmware.as_ref());
+    let mut install = qemu(&raw, firmware.as_ref(), None, STEP_TIMEOUT_SECONDS);
     install.args(["-cdrom"]).arg(&iso).args(["-boot", "d"]);
     install.args(["-fw_cfg"]).arg(format!("name=opt/senbit/install.toml,file={}", prepared.display()));
     if !run_watching(install, INSTALL_DONE)? {
@@ -96,7 +87,7 @@ pub fn build(p: &Paths) -> Result<()> {
     // ---- 2. first boot ------------------------------------------------------------------
     if first_boot {
         ui::info("Step 2/2: first boot, to install the packages and run the tasks (network needed)...");
-        let mut boot = qemu(&raw, firmware.as_ref());
+        let mut boot = qemu(&raw, firmware.as_ref(), None, STEP_TIMEOUT_SECONDS);
         boot.args(["-boot", "c"]);
         if !run_watching(boot, PROVISION_DONE)? {
             bail!(
@@ -130,14 +121,34 @@ pub fn build(p: &Paths) -> Result<()> {
     Ok(())
 }
 
-/// The QEMU command shared by both steps: no window (the serial console is the terminal), the
-/// guest's own output mirrored to the kernel log so that it reaches the serial console, and
-/// `timeout` as a safety net.
-fn qemu(disk: &Path, firmware: Option<&(PathBuf, PathBuf)>) -> Command {
+/// UEFI: one firmware and one NVRAM for the whole build, so that the boot entry written by the
+/// installation is still there at the first boot. `None` for BIOS.
+pub(crate) fn firmware(work: &Path, uefi: bool) -> Result<Option<(PathBuf, PathBuf)>> {
+    if !uefi {
+        return Ok(None);
+    }
+    let fw = ovmf::find_firmware()?;
+    let vars = work.join("OVMF_VARS.fd");
+    ovmf::prepare_nvram(&vars, &fw.vars_template)?;
+    Ok(Some((fw.code, vars)))
+}
+
+/// The QEMU command shared by the image build and `devtool test`: no window (the serial console is
+/// the terminal), the guest's own output mirrored to the kernel log so that it reaches the serial
+/// console, and `timeout` as a safety net.
+///
+/// `monitor`: a Unix socket for the QEMU monitor (to press the power button from `devtool test`).
+/// Without it, `-nographic` puts the monitor on the terminal as usual.
+pub(crate) fn qemu(
+    disk: &Path,
+    firmware: Option<&(PathBuf, PathBuf)>,
+    monitor: Option<&Path>,
+    timeout_seconds: u32,
+) -> Command {
     let program = host::find_tool("qemu-system-x86_64").unwrap_or_else(|| PathBuf::from("qemu-system-x86_64"));
 
     let mut cmd = Command::new("timeout");
-    cmd.arg(STEP_TIMEOUT_SECONDS.to_string()).arg(program);
+    cmd.arg(timeout_seconds.to_string()).arg(program);
 
     // KVM when the machine has it; without it QEMU emulates (slow, but it works).
     if Path::new("/dev/kvm").exists() {
@@ -149,9 +160,20 @@ fn qemu(disk: &Path, firmware: Option<&(PathBuf, PathBuf)>) -> Command {
     cmd.args(["-m", RAM, "-smp", "2"])
         .arg("-drive")
         .arg(format!("file={},format=qcow2", disk.display()))
-        .args(["-nic", "user", "-nographic", "-no-reboot"])
+        .args(["-nic", "user", "-no-reboot"])
         // Same switch as `devtool run --debug`: the whole boot goes to the serial console.
         .args(["-fw_cfg", "name=opt/senbit/debug,string=1"]);
+
+    match monitor {
+        Some(socket) => {
+            cmd.args(["-display", "none", "-serial", "stdio"])
+                .arg("-monitor")
+                .arg(format!("unix:{},server,nowait", socket.display()));
+        }
+        None => {
+            cmd.arg("-nographic");
+        }
+    }
 
     if let Some((code, vars)) = firmware {
         cmd.arg("-drive")
@@ -163,7 +185,7 @@ fn qemu(disk: &Path, firmware: Option<&(PathBuf, PathBuf)>) -> Command {
 }
 
 /// Runs QEMU, shows what the guest prints, and tells whether `marker` was printed.
-fn run_watching(mut cmd: Command, marker: &str) -> Result<bool> {
+pub(crate) fn run_watching(mut cmd: Command, marker: &str) -> Result<bool> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped());
 
     let mut child = cmd.spawn().context("cannot start QEMU (qemu-system-x86_64 and timeout are needed)")?;

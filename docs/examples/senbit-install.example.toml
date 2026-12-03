@@ -3,6 +3,9 @@
 #
 # Every value below is the default unless it says "required". Remove what you do not need.
 
+# The format of this file. Optional (1 is the only one); a file of another format is refused.
+version = 1
+
 [install]
 # REQUIRED to install without questions. Without it nothing is erased and the interactive
 # installer starts. Whoever writes this word accepts that the disk below is erased.
@@ -42,13 +45,16 @@ mode = "dhcp"
 # dns = ["1.1.1.1", "9.9.9.9"]
 
 [accounts]
-# A SHA-512 hash is better than a clear password, which would sit in the ISO or the image:
+# Either a clear password, which the installer hashes when it installs (the installed system and
+# the answers it saves only hold the hash; this file itself stays readable, keep it private):
+#   root_password = "change-me"
+# or a ready SHA-512 hash:
 #   openssl passwd -6        or        mkpasswd -m sha-512
-# root_password = "..."
 root_password_hash = "$6$CHANGE$ME"
 
 [accounts.user]
 name = "admin"
+# password = "change-me"
 password_hash = "$6$CHANGE$ME"
 # home = "/home/admin"
 # shell = "/bin/sh"

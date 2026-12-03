@@ -183,6 +183,9 @@ const RECOMMENDED_CONFIG: &[&str] = &[
     // exist in this kernel version, or a driver that needs a missing dependency, is only reported.
     //
     // Boot and platform: UEFI, power button, clock, firmware tables, hot-plug.
+    "INPUT",
+    "INPUT_EVDEV",
+    "ACPI_BUTTON",
     "EFI",
     "EFI_STUB",
     "EFIVAR_FS",

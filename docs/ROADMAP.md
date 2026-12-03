@@ -88,9 +88,7 @@ Written, **to be tested in a VM**:
 - ● **Checksums**: a `.sha256` next to every ISO and image
 - ● `devtool run --new --answers FILE`: the quickest way to try an answers file
 
-Still to do:
-
-- [ ] Publish the ISO and its checksum with every release (a release workflow)
+- ● The ISO and its checksum are published with every release (see 0.9)
 
 **Done when:** one command creates a VM, installs Senbit with no question, and ends with a working login and
 SSH.
@@ -109,19 +107,81 @@ Written, **to be tested on a real machine**:
 - ● **What is not supported** is written down (Secure Boot, Wi-Fi, graphics, encryption)
 - ● **Test procedure** and a table of the machines tried, USB stick instructions
 
+- ● The power button powers the machine off (see 0.9)
+
 Still to do:
 
-- [ ] The power button: nothing handles it by default (`acpid` has to be installed): make it work out of the box
 - [ ] A first machine tried, and its line in the table
 - [ ] The drivers that the first tests show are missing
 
 **Done when:** a complete installation, a reboot, an update and a rollback were done on a physical machine.
 
+## 0.9 — Releases and daily comfort (in progress)
+
+**Goal: a release that ships by itself, and the small things that make testing faster.**
+
+Written, **to be tested**:
+
+- ● **Releases**: on a version tag, the build workflow attaches the ISO and its SHA-256 to a **draft** GitHub
+  release, with `docs/releases/<version>.md` as its text. You check it, then publish it
+- ● **The power button** (ACPI) powers the machine off: `senbit-login` reads the key event, nothing to install.
+  In QEMU, `system_powerdown` in the monitor presses it
+- ● **`devtool run --iso`** boots the ISO that is already built, rebuilding nothing (`--iso FILE` for another one)
+- ● **Passwords in clear in an answers file**: the installer hashes them when it installs; the installed system and
+  the answers it saves only hold hashes
+
+**Done when:** a version tag produces a draft release with the ISO, and a short press of the power button in a VM
+shuts the system down.
+
+## 1.0 — Stable (in progress)
+
+**Goal: a release whose promise can be checked, not only believed.**
+Details in [STABILITY.md](STABILITY.md) and [RELEASING.md](RELEASING.md).
+
+Written:
+
+- ● **The promise**: what 1.x keeps working (commands, the system API, the answers file, files, updates, the boot
+  menu), what it does not cover, and the versioning and deprecation rules
+- ● **The process**: the steps of a release, in order, and the rule that the tag comes last
+- ● **`devtool test`**: the acceptance test, with no human: unattended installation, first boot, the self-test of
+  the installed system (about thirty checks, `/usr/lib/senbit/selftest`) and the power button, in BIOS and UEFI
+- ● **A versioned answers file** (`version = 1`): a file of another format is refused with a message
+- ● **Reliable markers** on the serial console (kernel log level 2), so that a test never misses the end of a step
+
+Still to do (only a machine can do them):
+
+- [ ] `devtool test` passes, in BIOS and in UEFI
+- [ ] The upgrade from the previous release, the rollback and the recovery, ticked by hand
+- [ ] The first physical machine, in the table of [HARDWARE.md](HARDWARE.md)
+- [ ] Everything of 0.6 to 0.9 that is marked "to be tested" is ticked in its release notes
+
+**Done when:** a version has passed [RELEASING.md](RELEASING.md) from the first step to the last, and its tag was
+pushed after.
+
 ## Later, not planned
 
-Ideas, with no order and no date: ARM64 (kernel, userspace, images), other architectures, management of
-several machines, remote administration, a declarative configuration of the running system (beyond the
-install), Btrfs or LVM snapshots of the whole disk. They are taken up only when the milestones above are done.
+Ideas, with no order and no date: other architectures, management of several machines, remote
+administration, a declarative configuration of the running system (beyond the install), Btrfs or LVM
+snapshots of the whole disk. They are taken up only when the milestones above are done.
+
+### ARM64 and the Raspberry Pi 5
+
+Senbit runs on **x86_64 only** today: it does not boot on a Raspberry Pi. What a port needs, so that the cost is
+known before it is decided:
+
+- **Kernel**: an `arm64` build with the Pi 5 device tree (`bcm2712-rpi-5-b`). The RP1 chip, which carries the
+  Ethernet, the USB ports and the GPIO of the Pi 5, is only partly in mainline kernels: what the pinned
+  version covers has to be checked, and the Raspberry Pi fork may be needed.
+- **Userspace**: the Rust crates (`aarch64-unknown-linux-musl`), BusyBox, util-linux, Parted, systemd and
+  apt/dpkg built or fetched for `arm64`. `devtool` assumes x86_64 in many places (paths, targets, the Debian
+  architecture) and builds on the host: cross-compiling, or building on an ARM machine, has to be chosen.
+- **Boot**: a Pi has no BIOS, UEFI or GRUB. Its firmware reads a FAT partition (`config.txt`, `cmdline.txt`, the
+  kernel, the device tree, the initramfs). The boot counter, the "previous version" entry and the recovery entry
+  of 0.6.0 are GRUB features: the Pi firmware's `tryboot` would replace them.
+- **Installer and media**: no ISO. A bootable SD card or USB disk image that runs the installer, and a new boot
+  mode in the installer (detected from the device tree).
+- **Tests**: QEMU can run an `arm64` Senbit (kernel, userspace, installer) without a Pi, but not the Pi's own
+  firmware, RP1 or boot: those need the real board.
 
 ## Always
 

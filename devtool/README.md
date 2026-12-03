@@ -43,6 +43,7 @@ devtool install                install the missing packages (apt / dnf / pacman)
 devtool get [component]        download the pinned sources: all (default), linux, busybox,
                                util-linux, parted, systemd
 devtool build [target]         build (see below)
+  devtool test [--uefi]          acceptance test in QEMU: unattended install, first boot, self-test, power button
 devtool commands [list|index]  list the native commands / regenerate commands/INDEX.md
 devtool run                    build, then boot in QEMU
 ```
@@ -66,7 +67,7 @@ Targets: `all` (default), `fast`, `kernel`, `busybox`, `util-linux`, `parted`, `
   (`--image-size 20G`, `--uefi`): the real ISO is booted in QEMU with an empty disk and the file, then the disk
   is booted once for the first-boot tasks. The ISO and the image get a `.sha256` file next to them.
 
-### `devtool run [--new] [--debug] [--fast] [--force] [-j N]`
+### `devtool run [--new] [--debug] [--fast] [--force] [--iso [FILE]] [--answers FILE] [-j N]`
 
 Builds (target `all`, or `fast` with `--fast`), then boots Senbit in QEMU. `config/vm.config` (`KEY=value`):
 
@@ -85,6 +86,8 @@ BOOT=bios           # bios or uefi
 * `--answers FILE`: give an answers file to the VM (QEMU fw_cfg): the installation runs with no question. `devtool run --new --answers web-01.toml` is the quickest way to try a file.
 * `--debug`: serial log in `build/vm/qemu.log`, UEFI diagnostics, OVMF/QEMU logs, `qemu-cmdline.txt`.
 * `--fast`: rebuild only userspace/commands/tools/rootfs/ISO.
+* `--iso`: boot the ISO that is already built and rebuild **nothing** (`devtool run --iso`); `--iso FILE` boots another
+  ISO. Combines with `--new` and `--answers`: `devtool run --iso --new --answers web-01.toml`.
 
 With `BOOT=uefi` the OVMF CODE/VARS pair is chosen as a coherent set and the NVRAM
 (`build/vm/OVMF_VARS.fd`) is checked at every run (recreated if incompatible; the old one is kept as

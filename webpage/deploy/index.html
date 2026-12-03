@@ -30,6 +30,7 @@
           <a href="/install/">Installer</a>
           <a href="/deploy/" aria-current="page">Deploy</a>
           <a href="/updates/">Updates</a>
+          <a href="/stability/">Stability</a>
           <a href="/roadmap/">Roadmap</a>
           <a href="/develop/">Develop</a>
           <a href="https://github.com/yo-le-zz/senbit">GitHub</a>
@@ -110,7 +111,7 @@ enable = ["ssh.service", "nginx.service"]</code></pre>
             <li>A countdown shows what will be erased, and Enter cancels it.</li>
             <li>A machine that already has a Senbit is left alone, unless <code>force = true</code>.</li>
             <li>A file with a mistake is refused with the reason, and the interactive installer starts.</li>
-            <li>Passwords are given as SHA-512 hashes.</li>
+            <li>Passwords: in clear (the installer hashes them) or as SHA-512 hashes. The installed system only holds hashes.</li>
           </ul>
         </div>
       </section>

@@ -28,7 +28,9 @@ Linux ecosystem: it stays compatible with existing Linux software.
 
 ## Status
 
-> **Senbit 0.8.0 is in early development.** It installs and boots in QEMU (BIOS and UEFI).
+> **Senbit 1.0.0.** From this version the promise of [docs/STABILITY.md](docs/STABILITY.md) applies: what it lists
+> does not change incompatibly in 1.x. A version is stable when it has passed [docs/RELEASING.md](docs/RELEASING.md)
+> (`devtool test` in BIOS and UEFI, then the manual checks), and the tag is pushed after, never before.
 
 Working (developed and tested in QEMU, BIOS and UEFI):
 
@@ -54,7 +56,8 @@ All paths are relative to the project root; works on Fedora, Ubuntu/Debian and A
 ./scripts/devtool install         # installs the missing packages (apt / dnf / pacman)
 ./scripts/devtool get             # downloads the pinned sources
 ./scripts/devtool build           # kernel, BusyBox, util-linux, Parted, systemd, apt, ISO
-./scripts/devtool run --force     # rebuilds and starts QEMU (add --new for a blank disk)
+./scripts/devtool run --force     # rebuilds and starts QEMU (add --new for a blank disk; --iso to rebuild nothing)
+./scripts/devtool test            # acceptance test in QEMU, no human (add --uefi): docs/RELEASING.md
 ./scripts/devtool build package   # update repository: build/repo/ (see docs/UPDATES.md)
 ```
 
@@ -68,6 +71,7 @@ Add a native command: `./newcmds.sh mycmd` (see [commands/README.md](commands/RE
 | [docs/INSTALLER.md](docs/INSTALLER.md) | installation flow, unattended installation (answers file), images, many machines |
 | [docs/HARDWARE.md](docs/HARDWARE.md) | real hardware: what is supported, USB stick, test procedure, firmware |
 | [docs/SECURITY.md](docs/SECURITY.md) | firewall, exposure report, file integrity, hardening, automatic upgrades |
+| [docs/STABILITY.md](docs/STABILITY.md) · [docs/RELEASING.md](docs/RELEASING.md) | the promise of 1.x, and how a version is tested and published |
 | [docs/API.md](docs/API.md) | the system API used by the commands, the `panic` command |
 | [docs/SYSTEM.md](docs/SYSTEM.md) | login, `sudo`, network, boot report, logs, configuration |
 | [docs/SYSTEMD.md](docs/SYSTEMD.md) · [docs/SERVICES.md](docs/SERVICES.md) | systemd integration and writing services |
@@ -88,6 +92,8 @@ Organized by capability, not by date. Priorities: recovery, security, declarativ
 | 0.6 | Recovery (recovery boot, `snapshot`, repair from the ISO, `panic`) and security (firewall, exposure report, integrity, hardening) | in progress |
 | 0.7 | Declarative deployment: unattended install (answers file), first-boot provisioning, VM images | in progress |
 | 0.8 | Real hardware: drivers, hardware report, firmware policy, test procedure | in progress |
+| 0.9 | Releases (ISO published by the workflow), power button, `devtool run --iso` | in progress |
+| 1.0 | Stable: the promise written down, the acceptance test (`devtool test`), format versions | in progress |
 
 Details: [docs/ROADMAP.md](docs/ROADMAP.md).
 

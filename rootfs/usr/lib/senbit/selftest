@@ -1,0 +1,149 @@
+#!/bin/sh
+# selftest - checks that this Senbit works, one line per check:
+#
+#   [smoke] PASS name          it works
+#   [smoke] FAIL name why      it does not
+#   [smoke] SKIP name why      not applicable here (no nft, no second console...)
+#
+# Run it by hand as root (`sudo /usr/lib/senbit/selftest`) to check a machine. `devtool test` runs it
+# in a virtual machine after an unattended installation, reads these lines on the serial console
+# (each one is also written to the kernel log at level 2, which that console always shows) and
+# decides if a release can be published. It ends with "SMOKE-READY" and exits 0 whatever the result:
+# the verdict is in the lines.
+#
+# The checks create and remove a snapshot and a test file under /etc; nothing else changes.
+
+kmsg="${SELFTEST_KMSG:-/dev/kmsg}"
+pass=0
+fail=0
+skipped=0
+
+report() {
+    printf '[smoke] %s %s %s\n' "$1" "$2" "$3"
+    detail="$(printf '%s' "$3" | cut -c1-120)"
+    printf '<2>[smoke] %s %s %s\n' "$1" "$2" "$detail" > "$kmsg" 2>/dev/null
+}
+
+# check NAME COMMAND...  : PASS when the command succeeds, FAIL (with its first line of output) otherwise.
+check() {
+    name="$1"
+    shift
+    if out="$("$@" 2>&1)"; then
+        report PASS "$name" ""
+        pass=$((pass + 1))
+    else
+        report FAIL "$name" "$(printf '%s' "$out" | head -n 1)"
+        fail=$((fail + 1))
+    fi
+}
+
+skip() {
+    report SKIP "$1" "$2"
+    skipped=$((skipped + 1))
+}
+
+# ---------------------------------------------------------------- the checks
+
+is_pid1_systemd() { [ "$(cat /proc/1/comm 2>/dev/null)" = systemd ]; }
+no_failed_unit() { [ -z "$(systemctl --failed --no-legend 2>/dev/null)" ] || { systemctl --failed --no-legend | head -n 1; return 1; }; }
+# A unit still starting counts: Type=idle units wait for the end of the boot, and this runs during it.
+unit_active() { state="$(systemctl is-active "$1")"; [ "$state" = active ] || [ "$state" = activating ]; }
+has_default_route() { grep -q '[[:space:]]00000000[[:space:]]' /proc/net/route; }
+answers_saved() { [ -f /etc/senbit/install.toml ] && [ "$(stat -c %a /etc/senbit/install.toml)" = 600 ]; }
+root_hashed() { grep -q '^root:\$6\$' /etc/shadow; }
+sudo_setuid() { [ -u /usr/bin/sudo ]; }
+boot_menu_ok() { grep -q 'senbit-boot-counter v3' /boot/grub/grub.cfg && grep -q 'Senbit (recovery)' /boot/grub/grub.cfg; }
+boot_files() { [ -f /boot/vmlinuz ] && [ -f /boot/initramfs.cpio.gz ]; }
+syncookies_on() { [ "$(cat /proc/sys/net/ipv4/tcp_syncookies)" = 1 ]; }
+firewall_loaded() { nft list table inet senbit >/dev/null; }
+fs_check_reported() { grep -q 'Filesystem check' /run/senbit/boot-report; }
+
+snapshot_roundtrip() {
+    name="$(snapshot create selftest | sed -n 's/^Snapshot created: //p')"
+    [ -n "$name" ] || return 1
+    snapshot list | grep -q "$name" || return 1
+    snapshot show "$name" >/dev/null || return 1
+    snapshot delete --yes "$name" >/dev/null
+}
+
+snapshot_restores() {
+    echo before > /etc/selftest-file
+    name="$(snapshot create selftest-restore | sed -n 's/^Snapshot created: //p')"
+    [ -n "$name" ] || return 1
+    echo after > /etc/selftest-file
+    snapshot restore --yes "$name" >/dev/null 2>&1
+    result="$(cat /etc/selftest-file)"
+    # the snapshot of the state before the restore, taken by `restore` itself, is removed too
+    for dir in /var/lib/senbit/snapshots/*selftest* /var/lib/senbit/snapshots/*before-restore*; do
+        [ -d "$dir" ] && rm -rf "$dir"
+    done
+    rm -f /etc/selftest-file
+    [ "$result" = before ]
+}
+
+rollback_answers() {
+    out="$(rollback --status 2>&1)"
+    status=$?
+    [ "$status" -eq 0 ] || printf '%s' "$out" | grep -q 'nothing to go back to'
+}
+
+power_button_seen() { grep -l 'Power Button' /sys/class/input/*/device/name >/dev/null 2>&1; }
+tools_present() { dpkg --version >/dev/null && apt-get --version >/dev/null; }
+essential_files_ok() { /usr/lib/senbit/repair / check >/dev/null; }
+
+check pid1-is-systemd is_pid1_systemd
+check no-failed-unit no_failed_unit
+check login-service unit_active senbit-login.service
+check api-socket test -S /run/senbit.sock
+
+if [ -e /dev/tty2 ]; then
+    check second-console unit_active senbit-login@tty2.service
+else
+    skip second-console "no /dev/tty2"
+fi
+
+if power_button_seen; then
+    report PASS power-button-device ""
+    pass=$((pass + 1))
+else
+    skip power-button-device "no power button device"
+fi
+
+check default-route has_default_route
+check hostname test -s /etc/hostname
+check release-file grep -q '^VERSION=' /etc/senbit-release
+check answers-saved answers_saved
+check root-password-hashed root_hashed
+check sudo-setuid sudo_setuid
+check boot-files boot_files
+check boot-menu boot_menu_ok
+check filesystem-check-reported fs_check_reported
+check sysctl-hardening syncookies_on
+check package-tools tools_present
+check essential-files essential_files_ok
+
+if command -v nft >/dev/null 2>&1; then
+    check firewall firewall_loaded
+else
+    skip firewall "nft is not installed"
+fi
+
+check snapshot-roundtrip snapshot_roundtrip
+check snapshot-restore snapshot_restores
+check rollback-answers rollback_answers
+check bootreport-failed bootreport --failed
+check bootreport-ports bootreport --ports
+check bootreport-hardware bootreport --hardware
+check bootreport-verify bootreport --verify
+
+if [ -f /etc/senbit-smoke-motd ]; then
+    check provision-file grep -q smoke /etc/senbit-smoke-motd
+else
+    skip provision-file "no test file (not the smoke test configuration)"
+fi
+
+# ---------------------------------------------------------------- verdict
+
+printf '[smoke] RESULT pass=%s fail=%s skip=%s\n' "$pass" "$fail" "$skipped"
+printf '<2>[smoke] SMOKE-READY pass=%s fail=%s skip=%s\n' "$pass" "$fail" "$skipped" > "$kmsg" 2>/dev/null
+exit 0

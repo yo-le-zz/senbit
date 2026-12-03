@@ -30,6 +30,7 @@
           <a href="/install/">Installer</a>
           <a href="/deploy/">Deploy</a>
           <a href="/updates/">Updates</a>
+          <a href="/stability/">Stability</a>
           <a href="/roadmap/" aria-current="page">Roadmap</a>
           <a href="/develop/">Develop</a>
           <a href="https://github.com/yo-le-zz/senbit">GitHub</a>
@@ -83,6 +84,19 @@
           <p class="note"><span class="legend">&#9679;</span> written, to be tested in a VM &nbsp; <span class="legend off">&#9675;</span> to do</p>
           <div class="grid two">
             <article class="card phase reveal">
+              <h3>1.0 — Stable (in progress)</h3>
+              <p class="note">A release whose promise can be checked, not only believed.</p>
+              <ul class="checks">
+                <li class="wip">The promise of 1.x written down: commands, API, answers file, files, updates, boot menu</li>
+                <li class="wip">The release process, in order: the tag comes last</li>
+                <li class="wip"><code>devtool test</code>: install, first boot, self-test and power button, in BIOS and UEFI</li>
+                <li class="wip">A versioned answers file (<code>version = 1</code>)</li>
+                <li class="todo"><code>devtool test</code> passes, in BIOS and in UEFI</li>
+                <li class="todo">The first physical machine in the table of tested hardware</li>
+              </ul>
+              <p class="note"><strong>Done when:</strong> a version has passed the whole release process, and its tag was pushed after.</p>
+            </article>
+            <article class="card phase reveal">
               <h3>0.6 — Recovery and security (in progress)</h3>
               <p class="note">A Senbit that fails can be repaired without reinstalling, and a server that is safe by default.</p>
               <ul class="checks">
@@ -111,7 +125,7 @@
                 <li class="wip">Answers of every installation saved to <code>/etc/senbit/install.toml</code></li>
                 <li class="wip">VM disk image: <code>devtool build image --answers FILE</code></li>
                 <li class="wip"><code>.sha256</code> next to every ISO and image</li>
-                <li class="todo">Publish the ISO and its checksum with every release</li>
+                <li class="wip">The ISO and its checksum published with every release (draft release from the workflow)</li>
               </ul>
               <p class="note"><strong>Done when:</strong> one command creates a VM, installs Senbit with no question, and ends with a working login and SSH.</p>
             </article>
@@ -124,10 +138,21 @@
                 <li class="wip">Firmware policy: none shipped, opt-in with <code>non-free-firmware</code></li>
                 <li class="wip">What is not supported, written down (Secure Boot, Wi-Fi, graphics, encryption)</li>
                 <li class="wip">Test procedure, USB stick instructions, table of the machines tried</li>
-                <li class="todo">The power button handled out of the box</li>
+                <li class="wip">The power button powers the machine off</li>
                 <li class="todo">A first machine tried</li>
               </ul>
               <p class="note"><strong>Done when:</strong> a complete installation, a reboot, an update and a rollback were done on a physical machine.</p>
+            </article>
+            <article class="card phase reveal">
+              <h3>0.9 — Releases and daily comfort (in progress)</h3>
+              <p class="note">A release that ships by itself, and faster testing.</p>
+              <ul class="checks">
+                <li class="wip">A version tag produces a draft release with the ISO, its checksum and the notes</li>
+                <li class="wip">The ACPI power button powers the machine off</li>
+                <li class="wip"><code>devtool run --iso</code>: boot the existing ISO, rebuild nothing</li>
+                <li class="wip">Clear passwords in an answers file, hashed by the installer</li>
+              </ul>
+              <p class="note"><strong>Done when:</strong> a version tag produces a draft release with the ISO, and a short press of the power button in a VM shuts the system down.</p>
             </article>
           </div>
         </div>
