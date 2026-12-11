@@ -24,8 +24,10 @@ use crate::filesystem::disk::{detect_disks, detect_partitions};
 use crate::installation::bootloader::bootloader::detect_boot_mode;
 use crate::installation::local::lang::set_keyboard_layout;
 use crate::installation::network::network::{NetworkMode, NetworkPlan};
-use crate::installation::partition::{DiskKind, DiskOption};
+use crate::installation::partition::{DiskKind, DiskOption, largest_free_space};
 use crate::installation::plan::{InstallPlan, Layout};
+use crate::installation::crypt::RootStack;
+use crate::installation::raid::{RaidLevel, RaidPlan};
 use crate::installation::users::questions::AccountsPlan;
 use crate::utils::crypto::hash::hash_shadow_password;
 use crate::utils::network::{detect_network_interfaces, filter_network_interfaces};
@@ -64,8 +66,32 @@ pub struct InstallSection {
     pub confirm: String,
     /// "/dev/vda", "vda", or "auto" (the only disk of the machine).
     pub disk: String,
-    /// "entire-disk" (erased and partitioned) or "partition" (an existing one, formatted).
+    /// "entire-disk" (erased and partitioned), "partition" (an existing one, formatted), "raid"
+    /// (several disks, all erased: see `disks` and `raid_level`) or "free-space" (next to the
+    /// systems already on `disk`: the largest free space, nothing erased or resized).
     pub layout: String,
+    /// layout = "raid" only: "0", "1", "5", "6" or "10".
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub raid_level: String,
+    /// layout = "raid" only: the disks of the array, "/dev/sda" or "sda" (`disk` is ignored).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub disks: Vec<String>,
+    /// layout = "entire-disk" or "raid": LVM between the disk (or the array) and the root
+    /// filesystem (volume group `senbit`, logical volume `root`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub lvm: bool,
+    /// layout = "entire-disk" or "raid": LUKS2 encryption of the root (LVM, if asked, is inside).
+    /// /boot stays on its own plain partition. Needs `luks_passphrase`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub luks: bool,
+    /// The passphrase of the LUKS container, in clear: the answers file must be kept secret. It is
+    /// never written to the copy saved on the installed system (only `luks = true` is).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub luks_passphrase: String,
+    /// UEFI: install the Secure Boot chain (shim + MOK) even if the firmware does not enforce it
+    /// yet. It is installed anyway when Secure Boot is on (docs/SECUREBOOT.md).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub secure_boot: bool,
     /// Install even when a Senbit is already installed (erasing it).
     pub force: bool,
     /// Reboot when done (true), or power off (false: images, test VMs).
@@ -80,6 +106,12 @@ impl Default for InstallSection {
             confirm: String::new(),
             disk: "auto".to_string(),
             layout: "entire-disk".to_string(),
+            raid_level: String::new(),
+            disks: Vec::new(),
+            lvm: false,
+            luks: false,
+            luks_passphrase: String::new(),
+            secure_boot: false,
             force: false,
             reboot: true,
             countdown: 10,
@@ -236,9 +268,24 @@ impl Answers {
             return Err("system.hostname cannot be empty or contain spaces".to_string());
         }
 
+        if (self.install.lvm || self.install.luks) && !matches!(self.install.layout.as_str(), "entire-disk" | "raid") {
+            return Err("install.lvm / install.luks work with layout = \"entire-disk\" or \"raid\"".to_string());
+        }
+        if self.install.luks && self.install.luks_passphrase.is_empty() {
+            return Err("install.luks = true needs install.luks_passphrase".to_string());
+        }
+        if !self.install.luks && !self.install.luks_passphrase.is_empty() {
+            return Err("install.luks_passphrase is set but install.luks is not true".to_string());
+        }
+
         match self.install.layout.as_str() {
-            "entire-disk" | "partition" => {}
-            other => return Err(format!("install.layout '{other}': use \"entire-disk\" or \"partition\"")),
+            "entire-disk" | "partition" | "free-space" => {}
+            "raid" => self.raid_plan()?.validate()?,
+            other => {
+                return Err(format!(
+                    "install.layout '{other}': use \"entire-disk\", \"partition\", \"raid\" or \"free-space\""
+                ));
+            }
         }
 
         match self.network.mode.as_str() {
@@ -292,7 +339,7 @@ impl Answers {
             .map_err(|error| format!("system.keyboard '{}': {error}", self.system.keyboard))?;
 
         let boot_mode = detect_boot_mode().map_err(|error| format!("cannot detect the boot mode: {error}"))?;
-        let (target, layout) = self.resolve_disk(exclude)?;
+        let (target, layout, raid) = self.resolve_disk(exclude)?;
 
         Ok(InstallPlan {
             keyboard: self.system.keyboard.clone(),
@@ -304,12 +351,63 @@ impl Answers {
             locale: self.system.locale.clone(),
             timezone: self.system.timezone.clone(),
             network: self.network_plan()?,
+            raid,
+            secure_boot: self.install.secure_boot,
+            root_stack: RootStack {
+                lvm: self.install.lvm,
+                luks_passphrase: self.install.luks.then(|| self.install.luks_passphrase.clone()),
+            },
         })
     }
 
-    fn resolve_disk(&self, exclude: &[String]) -> Result<(DiskOption, Layout), String> {
+    /// layout = "raid": the level and the disks as written (not yet checked against the machine).
+    fn raid_plan(&self) -> Result<RaidPlan, String> {
+        let level = RaidLevel::parse(&self.install.raid_level)?;
+        let disks = self
+            .install
+            .disks
+            .iter()
+            .map(|disk| format!("/dev/{}", disk.trim().trim_start_matches("/dev/")))
+            .collect();
+        Ok(RaidPlan { level, disks })
+    }
+
+    /// The disks of a RAID plan must all exist on this machine, and must not be the one the
+    /// answers file came from.
+    fn resolve_raid(&self, exclude: &[String]) -> Result<(DiskOption, Layout, Option<RaidPlan>), String> {
+        let raid = self.raid_plan()?;
+        let available = detect_disks();
+
+        for disk in &raid.disks {
+            let name = disk.trim_start_matches("/dev/");
+            if !available.iter().any(|candidate| candidate == name) {
+                return Err(format!(
+                    "install.disks '{disk}' is not a disk of this machine (found: {})",
+                    available.join(", ")
+                ));
+            }
+            if exclude.iter().any(|excluded| excluded == name) {
+                return Err(format!("install.disks '{disk}' is the disk the answers file was read from"));
+            }
+        }
+
+        let first = raid.disks[0].clone();
+        let target = DiskOption {
+            name: first.trim_start_matches("/dev/").to_string(),
+            device: first,
+            kind: DiskKind::Disk,
+        };
+        Ok((target, Layout::Raid, Some(raid)))
+    }
+
+    fn resolve_disk(&self, exclude: &[String]) -> Result<(DiskOption, Layout, Option<RaidPlan>), String> {
+        if self.install.layout == "raid" {
+            return self.resolve_raid(exclude);
+        }
+
         let (layout, kind, what, candidates) = match self.install.layout.as_str() {
             "partition" => (Layout::ExistingPartition, DiskKind::Partition, "partition", detect_partitions()),
+            "free-space" => (Layout::FreeSpace, DiskKind::Disk, "disk", detect_disks()),
             _ => (Layout::EntireDisk, DiskKind::Disk, "disk", detect_disks()),
         };
         let candidates: Vec<String> = candidates.into_iter().filter(|name| !exclude.contains(name)).collect();
@@ -338,7 +436,18 @@ impl Answers {
             name
         };
 
-        Ok((DiskOption { device: format!("/dev/{name}"), name, kind }, layout))
+        let target = DiskOption { device: format!("/dev/{name}"), name, kind };
+
+        if layout == Layout::FreeSpace && largest_free_space(&target.device).is_none() {
+            return Err(format!(
+                "install.layout = \"free-space\": {} has no free space of at least {} GiB \
+                 (the installer never resizes a partition: shrink one first)",
+                target.device,
+                crate::installation::partition::MIN_FREE_MIB / 1024
+            ));
+        }
+
+        Ok((target, layout, None))
     }
 
     fn accounts_plan(&self) -> AccountsPlan {
@@ -426,9 +535,21 @@ impl Answers {
             install: InstallSection {
                 confirm: String::new(),
                 disk: plan.target.device.clone(),
-                // What the installer erased is a partition or a whole disk, whatever the way to choose it.
-                layout: if matches!(plan.target.kind, DiskKind::Partition) { "partition" } else { "entire-disk" }
-                    .to_string(),
+                // What the installer did is described by the layout, whatever the way to choose it.
+                layout: match plan.layout {
+                    Layout::Raid => "raid",
+                    Layout::FreeSpace => "free-space",
+                    _ if matches!(plan.target.kind, DiskKind::Partition) => "partition",
+                    _ => "entire-disk",
+                }
+                .to_string(),
+                raid_level: plan.raid.as_ref().map(|raid| raid.level.number().to_string()).unwrap_or_default(),
+                disks: plan.raid.as_ref().map(|raid| raid.disks.clone()).unwrap_or_default(),
+                lvm: plan.root_stack.lvm,
+                luks: plan.root_stack.is_encrypted(),
+                // Never saved: the answers file of the installed system is readable.
+                luks_passphrase: String::new(),
+                secure_boot: plan.secure_boot,
                 force: false,
                 reboot: true,
                 countdown: 10,
@@ -582,6 +703,59 @@ content = "web-01\n"
         let text = Answers::parse(SAMPLE).unwrap().to_toml().unwrap();
         assert!(text.starts_with("version = 1"));
         assert_eq!(Answers::parse(&text).unwrap().version, 1);
+    }
+
+    #[test]
+    fn raid_answers_are_read_and_checked() {
+        let text = SAMPLE.replace(
+            "disk = \"/dev/vda\"",
+            "layout = \"raid\"\nraid_level = \"5\"\ndisks = [\"/dev/sda\", \"sdb\", \"/dev/sdc\"]",
+        );
+        let answers = Answers::parse(&text).unwrap();
+        assert!(answers.validate().is_ok());
+        let raid = answers.raid_plan().unwrap();
+        assert_eq!(raid.level, RaidLevel::Raid5);
+        assert_eq!(raid.disks, vec!["/dev/sda", "/dev/sdb", "/dev/sdc"]);
+
+        // Too few disks for the level.
+        let mut few = answers.clone();
+        few.install.disks.pop();
+        assert!(few.validate().unwrap_err().contains("at least 3"));
+
+        // An unknown level.
+        let mut bad = answers.clone();
+        bad.install.raid_level = "7".to_string();
+        assert!(bad.validate().unwrap_err().contains("raid_level"));
+
+        // The same file, written and read again.
+        let again = Answers::parse(&answers.to_toml().unwrap()).unwrap();
+        assert_eq!(again.install.raid_level, "5");
+        assert_eq!(again.install.disks.len(), 3);
+    }
+
+    #[test]
+    fn luks_and_lvm_are_checked() {
+        let base = SAMPLE.replace("disk = \"/dev/vda\"", "disk = \"/dev/vda\"\nlvm = true\nluks = true\nluks_passphrase = \"correct horse\"");
+        let answers = Answers::parse(&base).unwrap();
+        assert!(answers.validate().is_ok());
+
+        let mut nopass = answers.clone();
+        nopass.install.luks_passphrase.clear();
+        assert!(nopass.validate().unwrap_err().contains("luks_passphrase"));
+
+        let mut wrong_layout = answers.clone();
+        wrong_layout.install.layout = "partition".to_string();
+        assert!(wrong_layout.validate().unwrap_err().contains("entire-disk"));
+
+        let mut stray = answers.clone();
+        stray.install.luks = false;
+        assert!(stray.validate().unwrap_err().contains("not true"));
+    }
+
+    #[test]
+    fn free_space_is_a_valid_layout() {
+        let text = SAMPLE.replace("disk = \"/dev/vda\"", "disk = \"/dev/vda\"\nlayout = \"free-space\"");
+        assert!(Answers::parse(&text).unwrap().validate().is_ok());
     }
 
     #[test]

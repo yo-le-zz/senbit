@@ -52,10 +52,25 @@ has_default_route() { grep -q '[[:space:]]00000000[[:space:]]' /proc/net/route; 
 answers_saved() { [ -f /etc/senbit/install.toml ] && [ "$(stat -c %a /etc/senbit/install.toml)" = 600 ]; }
 root_hashed() { grep -q '^root:\$6\$' /etc/shadow; }
 sudo_setuid() { [ -u /usr/bin/sudo ]; }
-boot_menu_ok() { grep -q 'senbit-boot-counter v3' /boot/grub/grub.cfg && grep -q 'Senbit (recovery)' /boot/grub/grub.cfg; }
+boot_menu_ok() { grep -q 'senbit-boot-counter v4' /boot/grub/grub.cfg && grep -q 'Senbit (recovery)' /boot/grub/grub.cfg; }
 boot_files() { [ -f /boot/vmlinuz ] && [ -f /boot/initramfs.cpio.gz ]; }
 syncookies_on() { [ "$(cat /proc/sys/net/ipv4/tcp_syncookies)" = 1 ]; }
 firewall_loaded() { nft list table inet senbit >/dev/null; }
+# LUKS and LVM (docs/SERVER.md): only when this machine was installed on them.
+on_luks() { grep -q '^luks = true' /etc/senbit/install.toml 2>/dev/null; }
+on_lvm() { grep -q '^lvm = true' /etc/senbit/install.toml 2>/dev/null; }
+root_on_dm() { findmnt -n -o SOURCE / | grep -q '/dm-\|/mapper/'; }
+boot_is_plain() { findmnt -n -o SOURCE /boot >/dev/null 2>&1; }
+luks_mapping_open() { ls /dev/mapper/luks-* >/dev/null 2>&1; }
+vg_active() { vgs --noheadings senbit >/dev/null 2>&1; }
+
+# RAID (docs/SERVER.md): only when this machine was installed on arrays.
+on_raid() { grep -q '^layout = "raid"' /etc/senbit/install.toml 2>/dev/null; }
+root_on_md() { findmnt -n -o SOURCE / | grep -q '/md'; }
+boot_on_md() { findmnt -n -o SOURCE /boot | grep -q '/md'; }
+mdstat_has_arrays() { grep -q '^md[0-9]* :' /proc/mdstat; }
+no_failed_member() { ! grep -q '\[[U_]*_[U_]*\]' /proc/mdstat; }
+mdadm_conf_written() { grep -q '^ARRAY' /etc/mdadm/mdadm.conf; }
 fs_check_reported() { grep -q 'Filesystem check' /run/senbit/boot-report; }
 
 snapshot_roundtrip() {
@@ -117,6 +132,25 @@ check root-password-hashed root_hashed
 check sudo-setuid sudo_setuid
 check boot-files boot_files
 check boot-menu boot_menu_ok
+if on_luks || on_lvm; then
+    check volumes-root-on-dm root_on_dm
+    check volumes-boot-separate boot_is_plain
+    if on_luks; then check luks-open luks_mapping_open; fi
+    if on_lvm; then check lvm-volume-group vg_active; fi
+else
+    skip volumes "installed on a plain partition"
+fi
+
+if on_raid; then
+    check raid-arrays mdstat_has_arrays
+    check raid-root-on-md root_on_md
+    check raid-boot-on-md boot_on_md
+    check raid-no-failed-member no_failed_member
+    check raid-mdadm-conf mdadm_conf_written
+else
+    skip raid "not installed on RAID"
+fi
+
 check filesystem-check-reported fs_check_reported
 check sysctl-hardening syncookies_on
 check package-tools tools_present

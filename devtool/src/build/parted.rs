@@ -135,8 +135,10 @@ pub fn build(p: &Paths, cache: &mut Cache, jobs: usize) -> Result<()> {
     if !build_dir.join("Makefile").is_file() {
         ui::info("Configuring GNU Parted...");
 
+        let mut configure = Command::new(dir.join("configure"));
+        crate::arch::configure_cross(&mut configure);
         run_quiet(
-            Command::new(dir.join("configure"))
+            configure
                 .current_dir(&build_dir)
                 // Parted 3.6 declares `do_version ()` the old way: GCC 15 (C23 by default)
                 // reads it as `(void)` and refuses to compile. Stay on C17.

@@ -702,7 +702,7 @@ Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 
 const APT_CONF: &str = "\
 // Senbit apt defaults.
-APT::Architecture \"amd64\";
+APT::Architecture \"{arch}\";
 APT::Install-Recommends \"false\";
 Acquire::Languages \"none\";
 // Sandboxed downloads run as this user (created by sysusers.d/senbit.conf).
@@ -825,7 +825,10 @@ pub fn install_into_rootfs(p: &Paths, rootfs: &Path) -> Result<()> {
             .replace("{arch}", &cfg.architecture),
     )?;
     install_update_channel(p, rootfs)?;
-    fs::write(rootfs.join("etc/apt/apt.conf.d/10senbit"), APT_CONF)?;
+    fs::write(
+        rootfs.join("etc/apt/apt.conf.d/10senbit"),
+        APT_CONF.replace("{arch}", &cfg.architecture),
+    )?;
     fs::write(rootfs.join("etc/apt/preferences.d/senbit"), APT_PREFERENCES)?;
     fs::write(
         rootfs.join("etc/dpkg/dpkg.cfg.d/senbit"),
@@ -854,8 +857,11 @@ pub fn install_into_rootfs(p: &Paths, rootfs: &Path) -> Result<()> {
     // --- bibliothèques Debian (multiarch) ---
     fs::create_dir_all(rootfs.join("etc/ld.so.conf.d"))?;
     fs::write(
-        rootfs.join("etc/ld.so.conf.d/x86_64-linux-gnu.conf"),
-        "/lib/x86_64-linux-gnu\n/usr/lib/x86_64-linux-gnu\n/usr/local/lib\n",
+        rootfs.join(format!("etc/ld.so.conf.d/{}.conf", crate::arch::current().multiarch())),
+        format!(
+            "/lib/{m}\n/usr/lib/{m}\n/usr/local/lib\n",
+            m = crate::arch::current().multiarch()
+        ),
     )?;
     // Senbit's own libraries (libsystemd.so.0, libudev.so.1... live in
     // /usr/lib) and the host glibc layout (/usr/lib64 on Fedora): not in the
@@ -961,6 +967,8 @@ const GLIBC_SONAMES: &[(&str, bool)] = &[
 /// Copie ces bibliothèques de l'hôte au même chemin dans le rootfs.
 fn install_glibc_runtime(rootfs: &Path) -> Result<()> {
     for (soname, required) in GLIBC_SONAMES {
+        // The loader has another name on arm64.
+        let soname = if *soname == "ld-linux-x86-64.so.2" { crate::arch::current().glibc_loader() } else { *soname };
         let Some(path) = crate::build::systemd::host_library(soname) else {
             if *required {
                 bail!(
@@ -985,7 +993,7 @@ fn install_glibc_runtime(rootfs: &Path) -> Result<()> {
         // /lib/x86_64-linux-gnu/libc.so.6 and friends: make the libraries
         // visible there too, whatever the layout of the build host (Fedora keeps
         // them in /usr/lib64). Without it `gcc` fails to link.
-        let multiarch = rootfs.join("usr/lib/x86_64-linux-gnu");
+        let multiarch = rootfs.join("usr/lib").join(crate::arch::current().multiarch());
         fs::create_dir_all(&multiarch)?;
         let alias = multiarch.join(soname);
         if fs::symlink_metadata(&alias).is_err() {

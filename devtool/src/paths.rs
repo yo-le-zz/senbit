@@ -60,7 +60,7 @@ impl Paths {
     }
 
     pub fn r(&self, rel: &str) -> PathBuf {
-        self.root.join(rel)
+        self.root.join(arch_path(rel, crate::arch::current()))
     }
 
     // ---- kernel ----
@@ -71,7 +71,7 @@ impl Paths {
         self.r("build/kernel")
     }
     pub fn kernel_image(&self) -> PathBuf {
-        self.kernel_build_dir().join("arch/x86/boot/bzImage")
+        self.kernel_build_dir().join(crate::arch::current().kernel_image())
     }
     pub fn kernel_version_file(&self) -> PathBuf {
         self.r("config/kernel/version")
@@ -196,7 +196,11 @@ impl Paths {
 
     // ---- rust userspace ----
     pub fn rust_target(&self) -> &str {
-        &self.cfg.rust.target
+        // x86_64: the configured target (config.toml). Another architecture: its own.
+        match crate::arch::current() {
+            crate::arch::Arch::X86_64 => &self.cfg.rust.target,
+            other => other.rust_target(),
+        }
     }
 
     /// Name of the binary produced by the root crate
@@ -294,5 +298,49 @@ impl Paths {
     // ---- smart rebuild cache ----
     pub fn state_file(&self) -> PathBuf {
         self.r("build/.state/cache.json")
+    }
+}
+
+/// Where the outputs of an architecture go: `build/`, `iso/` and `dist/` become `build-aarch64/`,
+/// `iso-aarch64/`, `dist-aarch64/` for anything but x86_64, so that two architectures built in the
+/// same checkout never overwrite each other (`devtool build --release` builds both). The downloads
+/// do not depend on the architecture and stay shared.
+pub fn arch_path(rel: &str, arch: crate::arch::Arch) -> String {
+    if arch == crate::arch::Arch::X86_64 || rel.starts_with("build/downloads") {
+        return rel.to_string();
+    }
+    for top in ["build", "iso", "dist"] {
+        if rel == top || rel.starts_with(&format!("{top}/")) {
+            return format!("{top}-{}{}", arch.name(), &rel[top.len()..]);
+        }
+    }
+    rel.to_string()
+}
+
+#[cfg(test)]
+mod arch_path_tests {
+    use super::arch_path;
+    use crate::arch::Arch;
+
+    #[test]
+    fn x86_64_paths_do_not_change() {
+        assert_eq!(arch_path("build/kernel", Arch::X86_64), "build/kernel");
+        assert_eq!(arch_path("iso/senbit.iso", Arch::X86_64), "iso/senbit.iso");
+    }
+
+    #[test]
+    fn another_architecture_has_its_own_directories() {
+        assert_eq!(arch_path("build/kernel", Arch::Aarch64), "build-aarch64/kernel");
+        assert_eq!(arch_path("iso/senbit.iso", Arch::Aarch64), "iso-aarch64/senbit.iso");
+        assert_eq!(arch_path("dist/senbit-pi.img", Arch::Aarch64), "dist-aarch64/senbit-pi.img");
+        assert_eq!(arch_path("build", Arch::Aarch64), "build-aarch64");
+    }
+
+    #[test]
+    fn sources_and_downloads_are_shared() {
+        assert_eq!(arch_path("kernel/linux", Arch::Aarch64), "kernel/linux");
+        assert_eq!(arch_path("third_party/busybox", Arch::Aarch64), "third_party/busybox");
+        assert_eq!(arch_path("build/downloads/parted-3.6.tar.xz", Arch::Aarch64), "build/downloads/parted-3.6.tar.xz");
+        assert_eq!(arch_path("builder/x", Arch::Aarch64), "builder/x");
     }
 }

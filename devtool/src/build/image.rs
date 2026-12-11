@@ -124,6 +124,10 @@ pub fn build(p: &Paths) -> Result<()> {
 /// UEFI: one firmware and one NVRAM for the whole build, so that the boot entry written by the
 /// installation is still there at the first boot. `None` for BIOS.
 pub(crate) fn firmware(work: &Path, uefi: bool) -> Result<Option<(PathBuf, PathBuf)>> {
+    // arm64 has no BIOS: the QEMU `virt` machine only boots from UEFI firmware.
+    if crate::arch::current() == crate::arch::Arch::Aarch64 {
+        return aarch64_firmware(work).map(Some);
+    }
     if !uefi {
         return Ok(None);
     }
@@ -131,6 +135,41 @@ pub(crate) fn firmware(work: &Path, uefi: bool) -> Result<Option<(PathBuf, PathB
     let vars = work.join("OVMF_VARS.fd");
     ovmf::prepare_nvram(&vars, &fw.vars_template)?;
     Ok(Some((fw.code, vars)))
+}
+
+/// Where Debian, Ubuntu, Fedora and Arch put the arm64 UEFI firmware of QEMU.
+const AARCH64_FIRMWARE: &[&str] = &[
+    "/usr/share/AAVMF/AAVMF_CODE.fd",
+    "/usr/share/qemu-efi-aarch64/QEMU_EFI.fd",
+    "/usr/share/edk2/aarch64/QEMU_EFI.fd",
+    "/usr/share/edk2/aarch64/QEMU_EFI-pflash.raw",
+    "/usr/share/edk2-armvirt/aarch64/QEMU_EFI.fd",
+];
+
+/// Size of an arm64 pflash bank: QEMU refuses anything else.
+const PFLASH_SIZE: u64 = 64 * 1024 * 1024;
+
+/// Pads a firmware file with zeros to the size of a pflash bank.
+fn pad_pflash(source: &Path, target: &Path) -> Result<()> {
+    let mut data = std::fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
+    data.resize(PFLASH_SIZE as usize, 0);
+    std::fs::write(target, data).with_context(|| format!("cannot write {}", target.display()))
+}
+
+/// The arm64 firmware as two pflash banks (code, empty NVRAM) in the work directory.
+fn aarch64_firmware(work: &Path) -> Result<(PathBuf, PathBuf)> {
+    let source = AARCH64_FIRMWARE
+        .iter()
+        .map(Path::new)
+        .find(|path| path.is_file())
+        .context("arm64 UEFI firmware not found: install qemu-efi-aarch64 (Debian/Ubuntu), edk2-aarch64 (Fedora) or edk2-aarch64 (Arch)")?;
+    let code = work.join("AAVMF_CODE.fd");
+    let vars = work.join("AAVMF_VARS.fd");
+    pad_pflash(source, &code)?;
+    if !vars.is_file() {
+        std::fs::write(&vars, vec![0u8; PFLASH_SIZE as usize])?;
+    }
+    Ok((code, vars))
 }
 
 /// The QEMU command shared by the image build and `devtool test`: no window (the serial console is
@@ -145,13 +184,18 @@ pub(crate) fn qemu(
     monitor: Option<&Path>,
     timeout_seconds: u32,
 ) -> Command {
-    let program = host::find_tool("qemu-system-x86_64").unwrap_or_else(|| PathBuf::from("qemu-system-x86_64"));
+    let qemu = crate::arch::current().qemu_system();
+    let program = host::find_tool(qemu).unwrap_or_else(|| PathBuf::from(qemu));
 
     let mut cmd = Command::new("timeout");
     cmd.arg(timeout_seconds.to_string()).arg(program);
 
-    // KVM when the machine has it; without it QEMU emulates (slow, but it works).
-    if Path::new("/dev/kvm").exists() {
+    // KVM when the machine has it and runs the same architecture; otherwise QEMU emulates (slow,
+    // but it works).
+    cmd.args(crate::arch::current().qemu_machine());
+    if crate::arch::is_cross() {
+        cmd.args(["-cpu", "max"]);
+    } else if Path::new("/dev/kvm").exists() {
         cmd.args(["-enable-kvm", "-cpu", "host"]);
     } else {
         cmd.args(["-cpu", "max"]);

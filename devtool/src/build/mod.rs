@@ -77,7 +77,8 @@ pub fn run(p: &Paths, target: Target, jobs: Option<usize>, force: bool) -> Resul
         match target {
             Kernel => run_step("Linux Kernel", || {
                 get::ensure(p, Component::Linux)?;
-                kernel::build(p, &mut cache, jobs)
+                kernel::build(p, &mut cache, jobs)?;
+                crate::secureboot::sign_kernel(p)
             }),
             Busybox => run_step("BusyBox", || {
                 get::ensure(p, Component::Busybox)?;
@@ -114,7 +115,8 @@ pub fn run(p: &Paths, target: Target, jobs: Option<usize>, force: bool) -> Resul
             All => {
                 run_step("Linux Kernel", || {
                 get::ensure(p, Component::Linux)?;
-                kernel::build(p, &mut cache, jobs)
+                kernel::build(p, &mut cache, jobs)?;
+                crate::secureboot::sign_kernel(p)
             })?;
                 run_step("BusyBox", || {
                 get::ensure(p, Component::Busybox)?;

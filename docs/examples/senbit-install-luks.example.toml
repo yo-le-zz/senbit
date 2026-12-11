@@ -1,0 +1,27 @@
+# Senbit on one disk with an encrypted root and LVM (docs/SERVER.md). The disk is ERASED.
+# The passphrase is in clear text here: keep this file secret. It is typed at every boot.
+version = 1
+
+[install]
+confirm         = "erase"
+disk            = "auto"
+layout          = "entire-disk"      # or "raid"
+luks            = true
+luks_passphrase = "change this long passphrase"
+lvm             = true
+
+[system]
+hostname = "vault"
+keyboard = "us"
+locale   = "en_US.UTF-8"
+timezone = "UTC"
+
+[network]
+mode = "dhcp"
+
+[accounts]
+root_password = "change-me"
+
+[accounts.user]
+name     = "admin"
+password = "change-me"

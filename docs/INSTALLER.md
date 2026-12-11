@@ -32,6 +32,11 @@ Cancelling or starting over before the confirmation never modifies the disk.
 | Area | Details |
 |---|---|
 | Disks | Detects the boot mode, the disks and the existing partitions. Automatic partitioning, manual partitioning with `fdisk`, or an existing partition. |
+| RAID | `layout = "raid"`: 2 disks or more, level 0, 1, 5, 6 or 10, `/boot` in RAID 1, GRUB on every disk ([SERVER.md](SERVER.md)). |
+| Dual boot | `layout = "free-space"`: Senbit goes in the largest free space of a disk that already holds Windows or another Linux; they are added to the GRUB menu. Nothing is resized or erased ([below](#dual-boot)). |
+| LVM / LUKS | `luks`, `lvm` (+ `luks_passphrase`): LUKS2 root with LVM inside, `/boot` plain ([SERVER.md](SERVER.md)). |
+| Secure Boot | shim + MOK, when the build has a key ([SECUREBOOT.md](SECUREBOOT.md)). |
+| Raspberry Pi | firmware partition instead of GRUB ([ARCH.md](ARCH.md)), started. |
 | BIOS | MBR partition table, ext4 root, GRUB with the `i386-pc` target. |
 | UEFI | GPT partition table, FAT32 EFI System Partition, ext4 root, GRUB with the `x86_64-efi` target. |
 | Accounts | `root` and a main user, in `/etc/passwd`, `/etc/shadow` and `/etc/group`, with hashed passwords. |
@@ -156,3 +161,29 @@ install again, instead of installing over it: see *Recovery* in [SYSTEM.md](SYST
 
 After the installation, the system boots on its own: see [ARCHITECTURE.md](ARCHITECTURE.md) and
 [SYSTEM.md](SYSTEM.md).
+
+
+## Dual boot
+
+Shrink the other system's partition first (Windows: Disk Management, *Shrink Volume*; the installer
+never resizes anything), leave at least **8 GiB** unallocated, then choose *"Install next to the
+existing systems"*, or in an answers file:
+
+```toml
+[install]
+confirm = "erase"        # still required: the partition table is modified
+disk    = "/dev/nvme0n1"
+layout  = "free-space"
+```
+
+* **UEFI**: the existing ESP is reused and not formatted (any disk, not only the target). GRUB goes to
+  `EFI/Senbit/`, the entry is registered with `efibootmgr`, and the fallback loader
+  `EFI/BOOT/BOOTX64.EFI` of the other system is **not** replaced. If the firmware entry cannot be
+  written, add `Senbit` from the firmware menu.
+* **BIOS**: GRUB goes in the MBR of the disk; on GPT a 1 MiB BIOS Boot partition is added if missing.
+* The menu gets *Windows Boot Manager* and one entry per other Linux with a `shimx64.efi` or
+  `grubx64.efi` on the ESP, found at install time (`/etc/senbit/grub-extra.cfg`, kept by every
+  regeneration of `grub.cfg`). In BIOS mode a Windows entry looks for `bootmgr` when GRUB runs.
+
+Windows updates sometimes put themselves first in the firmware boot order: change it back in the
+firmware menu or with `efibootmgr -o`.

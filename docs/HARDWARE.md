@@ -9,7 +9,7 @@ where the results go.
 | | |
 |---|---|
 | CPU | x86_64 |
-| Firmware | UEFI **or** BIOS. **Secure Boot must be turned off** (Senbit has no signed boot loader) |
+| Firmware | UEFI **or** BIOS. The **ISO** needs Secure Boot turned off; an installed system can boot with it on if the build has a signing key ([SECUREBOOT.md](SECUREBOOT.md), 1.1.0) |
 | Disks | SATA/AHCI, NVMe, SD/eMMC, USB disks (also UAS), virtio. The installer names NVMe/SD partitions (`nvme0n1p1`) correctly |
 | Network | Wired cards: Intel (e1000, e1000e, igb, igc, ixgbe, i40e, ice), Realtek (r8169, 8139), Broadcom (tg3, bnx2, bnx2x), Mellanox (mlx4, mlx5), NVIDIA (forcedeth), Marvell (sky2), VMware (vmxnet3), virtio; USB Ethernet adapters (CDC, ASIX, Realtek RTL8152) |
 | Console | The screen the firmware gives (UEFI GOP framebuffer or VGA text) and the keyboard: USB (all host controllers) and PS/2 |
@@ -21,10 +21,10 @@ that a kernel version does not have is reported at build time, not an error.
 
 ## Not supported
 
-- **Secure Boot** (turn it off), disk encryption, RAID at installation, suspend and hibernation.
+- Suspend and hibernation. (Since 1.1.0, written and not yet tested: RAID, LUKS/LVM root, dual boot, Secure Boot for the installed system: see [SERVER.md](SERVER.md), [SECUREBOOT.md](SECUREBOOT.md).)
 - **Wi-Fi and Bluetooth**: Senbit is a server system, and these chips need firmware at probe time (see below).
 - **Graphics acceleration and desktops**: the console is a framebuffer text console.
-- ARM and other architectures (see the [roadmap](ROADMAP.md)).
+- Architectures other than x86_64 and ARM64. ARM64 and the Raspberry Pi 5 are new in 1.1.0 and not yet tested on hardware ([ARCH.md](ARCH.md)).
 
 ## Putting Senbit on a USB stick
 

@@ -570,7 +570,7 @@ fn print_help() {
 
 fn print_version() {
     println!(
-        "sudo (Senbit) 0.1.0"
+        concat!("sudo (Senbit) ", env!("CARGO_PKG_VERSION"))
     );
 }
 

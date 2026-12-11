@@ -21,6 +21,42 @@ All green. A warning that is new is read, not ignored.
 
 The kernel build lists the options it could not enable: read them. The ISO and its `.sha256` are in `iso/`.
 
+### Everything at once: `devtool build --release`
+
+```bash
+./scripts/devtool build --release          # every architecture that can be built here
+./scripts/devtool build --release --arch aarch64   # only one
+```
+
+It builds each architecture with a child `devtool --arch <a> build all` (then `build package`, and `pi-image`
+for arm64 when Raspberry Pi's firmware is in `third_party/rpi-firmware`), and puts the result in
+`release/<version>/` (the version is the one of `devtool`'s `Cargo.toml`):
+
+```
+release/1.1.0/
+  senbit-1.1.0-x86_64.iso   senbit-1.1.0-x86_64.iso.sha256
+  senbit-1.1.0-aarch64.iso  senbit-1.1.0-aarch64.iso.sha256     UEFI
+  senbit-1.1.0-pi5.img      senbit-1.1.0-pi5.img.sha256         if the firmware is there
+  packages/<arch>/*.deb                                         senbit-kernel, senbit-userspace
+  SHA256SUMS
+  RELEASE_NOTES.md                                              docs/releases/<version>.md
+```
+
+* **This machine's own architecture** is built natively. The Rust target is installed with `rustup target add`.
+* **Another architecture** is built **natively inside Docker** (`docker/Dockerfile.build`, platform
+  `linux/arm64` or `linux/amd64`; QEMU user emulation is set up with `tonistiigi/binfmt`). Slow under emulation
+  (the kernel alone takes hours): for the arm64 release, an arm64 machine is faster. systemd and the root filesystem
+  cannot be cross compiled, which is why it is native-in-a-container and not a cross build.
+* **Without Docker**, the other architectures are skipped and listed as such. One architecture failing does not
+  stop the others; the exit code is an error only if nothing was built.
+* Everything lives in separate directories per architecture (`build/`, `iso/`, `dist/` for x86_64; `build-aarch64/`,
+  `iso-aarch64/`, `dist-aarch64/` for arm64), so the architectures never overwrite each other. The container uses
+  `build-docker/` (ignored by git).
+
+Nothing is pushed. At the end it prints the commands: `git tag v<version> && git push origin v<version>`, then
+`gh release create ... --draft`, or drag `release/<version>/` onto the release page. Steps 3 and 4 below still apply
+before the tag.
+
 ## 3. The acceptance test: `devtool test`
 
 ```bash
@@ -46,16 +82,16 @@ To see the checks on a real machine: `sudo /usr/lib/senbit/selftest`.
 
 Tick these by hand in a VM (and on real hardware when you have it), and in the release notes:
 
-- [x] **Upgrade**: install the *previous* release, then `sudo apt upgrade` to this one, then reboot. Everything still
+- [ ] **Upgrade**: install the *previous* release, then `sudo apt upgrade` to this one, then reboot. Everything still
   works, the boot menu is the new one.
-- [x] **Rollback**: break `/boot/vmlinuz`, reboot three times: GRUB starts the previous version by itself, and the
+- [ ] **Rollback**: break `/boot/vmlinuz`, reboot three times: GRUB starts the previous version by itself, and the
   choice stays. `sudo rollback` goes back and forward.
-- [x] **Recovery entry**: "Senbit (recovery)" gives a root shell.
-- [x] **ISO menu** on a machine that has a Senbit: boot, recovery, repair, reinstall. Delete `/usr` on the disk, then
+- [ ] **Recovery entry**: "Senbit (recovery)" gives a root shell.
+- [ ] **ISO menu** on a machine that has a Senbit: boot, recovery, repair, reinstall. Delete `/usr` on the disk, then
   *repair* brings it back.
-- [x] **A second machine installed from the answers** of the first (`/etc/senbit/install.toml`).
-- [x] **The sources** of the answers file: a USB stick or a second disk, a URL on the kernel command line.
-- [x] **`devtool build image`**, then boot the image.
+- [ ] **A second machine installed from the answers** of the first (`/etc/senbit/install.toml`).
+- [ ] **The sources** of the answers file: a USB stick or a second disk, a URL on the kernel command line.
+- [ ] **`devtool build image`**, then boot the image.
 - [ ] **Real hardware** (the table of [HARDWARE.md](HARDWARE.md)): the steps of its procedure.
 
 ## 5. The release notes

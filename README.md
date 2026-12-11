@@ -28,7 +28,7 @@ Linux ecosystem: it stays compatible with existing Linux software.
 
 ## Status
 
-> **Senbit 1.0.0.** From this version the promise of [docs/STABILITY.md](docs/STABILITY.md) applies: what it lists
+> **Senbit 1.1.0.** From 1.0.0 on the promise of [docs/STABILITY.md](docs/STABILITY.md) applies: what it lists
 > does not change incompatibly in 1.x. A version is stable when it has passed [docs/RELEASING.md](docs/RELEASING.md)
 > (`devtool test` in BIOS and UEFI, then the manual checks), and the tag is pushed after, never before.
 

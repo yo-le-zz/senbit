@@ -11,23 +11,26 @@
 
 use colored::Colorize;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::log_info;
 
 use crate::installation::answers::{ERASE_CONFIRMATION, ProvisionSection};
 use crate::installation::autoinstall::{self, Found};
-use crate::installation::bootloader::bootloader::{BootMode, setup_bootloader};
+use crate::installation::bootloader::bootloader::{BootMode, BootOptions, setup_bootloader};
 use crate::installation::hostname::write_hostname;
 use crate::installation::local::local::apply_locale;
 use crate::installation::local::timezone::apply_timezone;
 use crate::installation::network::network::apply_network;
 use crate::installation::partition::{
-    create_legacy_partitions, create_uefi_partitions, format_efi_partition, format_partition,
-    manual_partitioning,
+    create_encrypted_layout_partitions, create_free_space_partition, create_legacy_partitions, create_pi_partitions, create_uefi_partitions,
+    efi_partition_of,
+    format_efi_partition, format_partition, manual_partitioning,
 };
 use crate::installation::plan::{Decision, InstallPlan, Layout, ask_decision};
+use crate::installation::crypt;
+use crate::installation::raid;
 use crate::installation::rootfs::setup_rootfs;
 use crate::installation::users::perms::set_sys_perms;
 use crate::installation::users::user::setup_users;
@@ -195,7 +198,21 @@ fn apply(plan: &InstallPlan, provision: Option<&ProvisionSection>) -> Result<(),
     // Partitioning
     // ========================================================
 
+    // A /boot partition of its own (LUKS / LVM roots on a single disk); a RAID has its array.
+    let mut split_boot: Option<String> = None;
+
     let (partition_device, efi_partition) = match plan.layout {
+        Layout::EntireDisk
+            if plan.root_stack.needs_boot_partition() && plan.boot_mode != BootMode::RaspberryPi =>
+        {
+            let efi = plan.boot_mode == BootMode::Efi;
+            steps.begin(&format!("Partitioning {device} (ESP/BIOS Boot, /boot, root container)"));
+            let (boot, root) = create_encrypted_layout_partitions(device, efi)
+                .map_err(|e| format!("Partitioning failed: {}", e))?;
+            steps.done();
+            split_boot = Some(boot);
+            (root, if efi { Some(efi_partition_of(device)) } else { None })
+        }
         Layout::EntireDisk => {
             steps.begin(&format!("Creating the partitions on {device}"));
             let created = match plan.boot_mode {
@@ -209,6 +226,11 @@ fn apply(plan: &InstallPlan, provision: Option<&ProvisionSection>) -> Result<(),
                         .map_err(|e| format!("Partitioning failed: {}", e))?;
                     (root, None)
                 }
+                BootMode::RaspberryPi => {
+                    let (firmware, root) = create_pi_partitions(device)
+                        .map_err(|e| format!("Partitioning failed: {}", e))?;
+                    (root, Some(firmware))
+                }
             };
             steps.done();
             created
@@ -221,6 +243,23 @@ fn apply(plan: &InstallPlan, provision: Option<&ProvisionSection>) -> Result<(),
             (root, None)
         }
         Layout::ExistingPartition => (device.to_string(), None),
+        Layout::Raid => {
+            let raid = plan.raid.as_ref().ok_or("RAID layout without a RAID plan")?;
+            steps.begin(&format!("Creating the partitions and the RAID arrays ({})", raid.summary()));
+            raid::create(raid, plan.boot_mode == BootMode::Efi)
+                .map_err(|e| format!("RAID creation failed: {}", e))?;
+            steps.done();
+            // The ESPs (one per disk) and the /boot array are formatted below.
+            (raid::ROOT_ARRAY.to_string(), None)
+        }
+        Layout::FreeSpace => {
+            steps.begin(&format!("Creating the root partition in the free space of {device}"));
+            let root = create_free_space_partition(device, plan.boot_mode == BootMode::Legacy)
+                .map_err(|e| format!("Partitioning failed: {}", e))?;
+            steps.done();
+            // The ESP of the other systems is reused: never formatted.
+            (root, None)
+        }
     };
 
     // ========================================================
@@ -230,13 +269,47 @@ fn apply(plan: &InstallPlan, provision: Option<&ProvisionSection>) -> Result<(),
     //   Legacy : BIOS Boot -> no filesystem, root -> ext4
     // ========================================================
 
-    if plan.boot_mode == BootMode::Efi {
+    if matches!(plan.boot_mode, BootMode::Efi | BootMode::RaspberryPi) {
         if let Some(efi) = &efi_partition {
-            steps.begin(&format!("Formatting the EFI partition {efi}"));
+            steps.begin(&format!("Formatting the EFI / firmware partition {efi}"));
             format_efi_partition(efi).map_err(|e| format!("EFI format failed: {}", e))?;
             steps.done();
         }
     }
+
+    if plan.layout == Layout::Raid {
+        let raid = plan.raid.as_ref().ok_or("RAID layout without a RAID plan")?;
+
+        if plan.boot_mode == BootMode::Efi {
+            steps.begin("Formatting the EFI partition of every disk");
+            for disk in &raid.disks {
+                format_efi_partition(&efi_partition_of(disk))
+                    .map_err(|e| format!("EFI format failed: {}", e))?;
+            }
+            steps.done();
+        }
+
+        steps.begin(&format!("Formatting the /boot array {} (ext4)", raid::BOOT_ARRAY));
+        format_partition(raid::BOOT_ARRAY).map_err(|e| format!("Format failed: {}", e))?;
+        steps.done();
+    }
+
+    if let Some(boot) = &split_boot {
+        steps.begin(&format!("Formatting the /boot partition {boot} (ext4)"));
+        format_partition(boot).map_err(|e| format!("Format failed: {}", e))?;
+        steps.done();
+    }
+
+    // LUKS and/or LVM: the filesystem goes on what they expose, not on the partition.
+    let partition_device = if plan.root_stack.is_plain() {
+        partition_device
+    } else {
+        steps.begin(&format!("Setting up {} on {partition_device}", plan.root_stack.describe()));
+        let device = crypt::setup(&partition_device, &plan.root_stack)
+            .map_err(|e| format!("Volume setup failed: {}", e))?;
+        steps.done();
+        device
+    };
 
     steps.begin(&format!("Formatting the root partition {partition_device} (ext4)"));
     format_partition(&partition_device).map_err(|e| format!("Format failed: {}", e))?;
@@ -246,11 +319,31 @@ fn apply(plan: &InstallPlan, provision: Option<&ProvisionSection>) -> Result<(),
     // Mount root
     // ========================================================
 
+    let boot_device: Option<String> = if plan.layout == Layout::Raid {
+        Some(raid::BOOT_ARRAY.to_string())
+    } else {
+        split_boot.clone()
+    };
+
     let mount_point = Path::new(crate::installation::INSTALL_ROOT);
+    let boot_mount_point = format!("{}/boot", crate::installation::INSTALL_ROOT);
 
     steps.begin(&format!("Mounting {partition_device} on {}", mount_point.display()));
     mount(&partition_device, crate::installation::INSTALL_ROOT, None)
         .map_err(|e| format!("Failed to mount: {}", e))?;
+    if plan.boot_mode == BootMode::RaspberryPi {
+        if let Some(firmware) = &efi_partition {
+            // The firmware partition is read by the Pi's firmware: it must be in place before
+            // the bootloader step copies the kernel there.
+            mount(firmware, &format!("{}/{}", crate::installation::INSTALL_ROOT, crate::installation::bootloader::pi::FIRMWARE_DIR), None)
+                .map_err(|e| format!("Failed to mount {firmware}: {}", e))?;
+        }
+    }
+    if let Some(boot) = &boot_device {
+        // /boot is its own filesystem (RAID array or partition): mounted BEFORE the files are
+        // copied, so that the kernel and GRUB end up on it.
+        mount(boot, &boot_mount_point, None).map_err(|e| format!("Failed to mount {boot}: {}", e))?;
+    }
     steps.done();
 
     steps.begin("Reading the root partition UUID");
@@ -270,6 +363,19 @@ fn apply(plan: &InstallPlan, provision: Option<&ProvisionSection>) -> Result<(),
         &root_uuid,
     )
     .map_err(|e| format!("Failed to setup rootfs: {}", e))?;
+    if plan.boot_mode == BootMode::RaspberryPi {
+        if let Some(firmware) = &efi_partition {
+            let uuid = get_partition_uuid(firmware).map_err(|e| format!("Failed to get the firmware partition UUID: {}", e))?;
+            append_fstab(mount_point, &format!("UUID={uuid} /boot/firmware vfat defaults 0 2\n"))
+                .map_err(|e| format!("Failed to write /etc/fstab: {}", e))?;
+        }
+    }
+    if let Some(boot) = &boot_device {
+        let boot_uuid = get_partition_uuid(boot)
+            .map_err(|e| format!("Failed to get the /boot UUID: {}", e))?;
+        append_fstab(mount_point, &format!("UUID={boot_uuid} /boot ext4 defaults 0 2\n"))
+            .map_err(|e| format!("Failed to write /etc/fstab: {}", e))?;
+    }
     steps.done();
 
     // ========================================================
@@ -305,8 +411,21 @@ fn apply(plan: &InstallPlan, provision: Option<&ProvisionSection>) -> Result<(),
     // ========================================================
 
     steps.begin("Installing the bootloader");
-    setup_bootloader(mount_point, Path::new(device), &root_uuid)
+    let options = BootOptions {
+        // Dual boot: the ESP (or the MBR) is shared with the other systems.
+        shared: plan.layout == Layout::FreeSpace,
+        // RAID: GRUB on every disk of the array (the first one is `device`).
+        extra_disks: match (&plan.raid, plan.layout) {
+            (Some(raid), Layout::Raid) => raid.disks.iter().skip(1).map(PathBuf::from).collect(),
+            _ => Vec::new(),
+        },
+        secure_boot: plan.secure_boot,
+    };
+    setup_bootloader(mount_point, Path::new(device), &root_uuid, &options)
         .map_err(|e| format!("Failed to install bootloader: {}", e))?;
+    if plan.layout == Layout::Raid {
+        raid::write_config(mount_point).map_err(|e| format!("Failed to write mdadm.conf: {}", e))?;
+    }
     steps.done();
 
     steps.begin("Setting the system permissions");
@@ -331,8 +450,19 @@ fn apply(plan: &InstallPlan, provision: Option<&ProvisionSection>) -> Result<(),
     // Make sure everything is on the disk before the unmount.
     let _ = std::process::Command::new("sync").status();
 
+    if plan.boot_mode == BootMode::RaspberryPi {
+        let firmware = format!("{}/{}", crate::installation::INSTALL_ROOT, crate::installation::bootloader::pi::FIRMWARE_DIR);
+        let _ = unmount(&firmware);
+    }
+
+    if let Some(boot) = &boot_device {
+        unmount(&boot_mount_point).map_err(|e| format!("Failed to unmount /boot: {}", e))?;
+        let _ = std::process::Command::new("e2fsck").args(["-f", "-y", boot]).status();
+    }
+
     unmount(crate::installation::INSTALL_ROOT)
         .map_err(|e| format!("Failed to unmount: {}", e))?;
+    crypt::teardown(&plan.root_stack);
 
     // Check the new filesystem (best effort: e2fsck may not be installed).
     // Exit codes 0 and 1 (= errors corrected) are fine.
@@ -346,5 +476,25 @@ fn apply(plan: &InstallPlan, provision: Option<&ProvisionSection>) -> Result<(),
     steps.done();
 
     steps.finish();
+
+    // Secure Boot: the one-time password of the key enrollment (docs/SECUREBOOT.md).
+    if let Some(password) = crate::installation::bootloader::secureboot::take_password() {
+        println!(
+            "\n{}\n  At the next boot a blue screen (MokManager) appears: choose \"Enroll MOK\",\n  \"Continue\", \"Yes\", and type this one-time password: {}\n",
+            "SECURE BOOT: the Senbit key must be enrolled.".yellow().bold(),
+            password.bold()
+        );
+    }
     Ok(())
+}
+
+/// Adds a line to the /etc/fstab of the new system.
+fn append_fstab(mount_point: &Path, line: &str) -> std::io::Result<()> {
+    use std::io::Write;
+
+    std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(mount_point.join("etc/fstab"))?
+        .write_all(line.as_bytes())
 }

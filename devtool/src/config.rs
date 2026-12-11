@@ -230,12 +230,19 @@ impl Config {
     /// défaut, un fichier invalide est une erreur claire.
     pub fn load(root: &Path) -> Result<Self> {
         let file = root.join("config.toml");
-        if !file.is_file() {
-            return Ok(Self::default());
+        let mut config: Self = if !file.is_file() {
+            Self::default()
+        } else {
+            let text = std::fs::read_to_string(&file)
+                .with_context(|| format!("cannot read {}", file.display()))?;
+            toml::from_str(&text).with_context(|| format!("invalid {}", file.display()))?
+        };
+        // --arch aarch64: the Debian architecture follows (the Rust target is chosen in paths.rs).
+        let arch = crate::arch::current();
+        if arch != crate::arch::Arch::X86_64 {
+            config.apt.architecture = arch.deb_arch().to_string();
         }
-        let text = std::fs::read_to_string(&file)
-            .with_context(|| format!("cannot read {}", file.display()))?;
-        toml::from_str(&text).with_context(|| format!("invalid {}", file.display()))
+        Ok(config)
     }
 }
 

@@ -121,7 +121,7 @@ pub fn detect_partitions() -> Vec<String> {
 
         // sr0 (CD/DVD), loop, ram... are not partitions that can hold an
         // installation: probing them only wastes time (or blocks).
-        if ["sr", "loop", "ram", "zram", "nbd", "dm-"]
+        if ["sr", "loop", "ram", "zram", "nbd"]
             .iter()
             .any(|prefix| name.starts_with(prefix))
         {

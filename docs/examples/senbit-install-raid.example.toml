@@ -1,0 +1,25 @@
+# Senbit on a RAID 5 of three disks (docs/SERVER.md). Every disk is ERASED.
+version = 1
+
+[install]
+confirm    = "erase"
+layout     = "raid"
+raid_level = "5"                     # 0, 1, 5, 6 or 10
+disks      = ["/dev/sda", "/dev/sdb", "/dev/sdc"]
+# secure_boot = true                 # UEFI + Secure Boot: docs/SECUREBOOT.md
+
+[system]
+hostname = "storage1"
+keyboard = "us"
+locale   = "en_US.UTF-8"
+timezone = "UTC"
+
+[network]
+mode = "dhcp"
+
+[accounts]
+root_password = "change-me"
+
+[accounts.user]
+name     = "admin"
+password = "change-me"

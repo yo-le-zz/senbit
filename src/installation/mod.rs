@@ -10,7 +10,9 @@ pub mod autoinstall;
 pub mod hostname;
 pub mod install;
 pub mod partition;
+pub mod crypt;
 pub mod plan;
+pub mod raid;
 pub mod rootfs;
 
 /// Directory where the target disk is mounted during an installation.

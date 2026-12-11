@@ -119,8 +119,10 @@ pub fn build(p: &Paths, cache: &mut Cache, jobs: usize) -> Result<()> {
 
     {
         ui::info("Configuring util-linux...");
+        let mut configure = Command::new(dir.join("configure"));
+        crate::arch::configure_cross(&mut configure);
         run_quiet(
-            Command::new(dir.join("configure"))
+            configure
                 .current_dir(&build_dir)
                 .args([
                     "--prefix=/usr",

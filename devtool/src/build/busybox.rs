@@ -105,7 +105,7 @@ fn prepare_config(
         .take()
         .ok_or_else(|| anyhow::anyhow!("Failed to capture yes stdout"))?;
 
-    let mut make = Command::new("make")
+    let mut make = crate::arch::cross_make()
         .arg("-C")
         .arg(dir)
         .arg(&o)
@@ -196,7 +196,7 @@ pub fn build(p: &Paths, cache: &mut Cache, jobs: usize) -> Result<()> {
     let spin = ui::spinner("Compiling BusyBox...");
 
     let result = run_quiet(
-        Command::new("make")
+        crate::arch::cross_make()
             .arg("-C")
             .arg(&dir)
             .arg(&o)
@@ -213,7 +213,7 @@ pub fn build(p: &Paths, cache: &mut Cache, jobs: usize) -> Result<()> {
     let spin = ui::spinner("Installing BusyBox...");
 
     let result = run_quiet(
-        Command::new("make")
+        crate::arch::cross_make()
             .arg("-C")
             .arg(&dir)
             .arg(&o)

@@ -85,6 +85,14 @@ bootstrap = [
   # Pare-feu par defaut de Senbit (docs/SECURITY.md) : /usr/sbin/nft, charge par
   # senbit-firewall.service. Le service nftables.service de Debian n'est PAS active.
   "nftables",
+  # Stockage et materiel de serveur (docs/SERVER.md) : RAID logiciel (mdadm), LVM, chiffrement de
+  # disque, systemes de fichiers XFS/Btrfs, etat des disques (SMART, NVMe), reseau et BMC.
+  # Leurs dependances sont resolues ; udev/systemd sont fournis par Senbit (PROVIDED).
+  "mdadm", "lvm2", "cryptsetup-bin", "xfsprogs", "btrfs-progs",
+  "smartmontools", "nvme-cli", "hdparm", "ethtool", "ipmitool",
+  # Dual boot and Secure Boot (docs/SECUREBOOT.md): efibootmgr registers the boot entry in the
+  # firmware, shim-signed is the loader signed by Microsoft, mokutil enrolls the Senbit key.
+  "efibootmgr", "shim-signed", "mokutil",
 ]
 
 [rust]

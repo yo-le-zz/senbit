@@ -452,6 +452,9 @@ pub fn build(p: &Paths) -> Result<()> {
     // Everything systemd needs, every path used by Senbit's units.
     crate::build::systemd::verify_rootfs(&rootfs)?;
 
+    // Secure Boot chain (shim, signed GRUB, public key) when keys/ exists (docs/SECUREBOOT.md).
+    crate::secureboot::stage(p, &rootfs)?;
+
     // `--answers FILE`: the ISO installs by itself (docs/INSTALLER.md).
     crate::answers::bake_into(&rootfs)?;
 

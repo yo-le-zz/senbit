@@ -91,6 +91,10 @@ fn main() {
     // too (the shell only loads it after login). /dev must be mounted first.
     system::init::console::load_font();
 
+    // RAID arrays and LVM volumes first: the installed system, or the disks to install on, may
+    // be on one of them. Nothing happens on a machine that has none.
+    filesystem::storage::activate();
+
     // Repair mode (ISO entry "repair an installed system"): never starts the system.
     if system::repair::requested() {
         system::repair::run();

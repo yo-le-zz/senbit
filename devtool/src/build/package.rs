@@ -77,7 +77,7 @@ fn render_control(pkg: &Package) -> String {
     let mut text = String::new();
     text.push_str(&format!("Package: {}\n", pkg.name));
     text.push_str(&format!("Version: {}\n", pkg.version));
-    text.push_str("Architecture: amd64\n");
+    text.push_str(&format!("Architecture: {}\n", crate::arch::current().deb_arch()));
     text.push_str("Maintainer: Senbit <senbit@localhost>\n");
     text.push_str(&format!("Installed-Size: {}\n", pkg.installed_kib));
     if !pkg.depends.is_empty() {
@@ -116,7 +116,7 @@ exit 0
 const KERNEL_POSTINST: &str = r#"#!/bin/sh
 set -e
 if [ "$1" = configure ] && [ -x /usr/lib/senbit/grub-config ]; then
-    if ! grep -q "senbit-boot-counter v3" /boot/grub/grub.cfg 2>/dev/null; then
+    if ! grep -q "senbit-boot-counter v4" /boot/grub/grub.cfg 2>/dev/null; then
         uuid="$(sed -n 's|^UUID=\([^ ]*\) / .*|\1|p' /etc/fstab | head -n 1)"
         if [ -n "$uuid" ]; then
             /usr/lib/senbit/grub-config "$uuid" || true
@@ -339,6 +339,7 @@ fn stage_userspace(p: &Paths, stage: &Path) -> Result<()> {
         "usr/lib/senbit/update-snapshot",
         "usr/sbin/rollback",
         "usr/sbin/snapshot",
+        "usr/sbin/senbit-migrate",
         "usr/lib/senbit/firewall",
         "usr/lib/senbit/repair",
         "usr/lib/senbit/provision",
@@ -394,7 +395,7 @@ fn render_release(suite: &str, component: &str, date: &str, files: &[(String, u6
     text.push_str(&format!("Suite: {suite}\n"));
     text.push_str(&format!("Codename: {suite}\n"));
     text.push_str(&format!("Date: {date}\n"));
-    text.push_str("Architectures: amd64\n");
+    text.push_str(&format!("Architectures: {}\n", crate::arch::current().deb_arch()));
     text.push_str(&format!("Components: {component}\n"));
     text.push_str("Description: Senbit system updates (kernel, init, userspace)\n");
     text.push_str("SHA256:\n");
@@ -495,7 +496,7 @@ pub fn build(p: &Paths) -> Result<()> {
                 installed_kib: dir_size_kib(&stage),
             });
 
-            let file_name = format!("{name}_{version}_amd64.deb");
+            let file_name = format!("{name}_{version}_{}.deb", crate::arch::current().deb_arch());
             let relative = format!("pool/{}/{}/{file_name}", update.component, name);
             let file = repo.join(&relative);
             build_deb(&work, &stage, &control, &scripts, &conffiles, &file)?;
@@ -515,7 +516,7 @@ pub fn build(p: &Paths) -> Result<()> {
     }
 
     // ---- index ----
-    let binary = format!("dists/{}/{}/binary-amd64", update.suite, update.component);
+    let binary = format!("dists/{}/{}/binary-{}", update.suite, update.component, crate::arch::current().deb_arch());
     let binary_dir = repo.join(&binary);
     fs::create_dir_all(&binary_dir)?;
 
@@ -539,7 +540,7 @@ pub fn build(p: &Paths) -> Result<()> {
     for name in ["Packages", "Packages.gz"] {
         let path = binary_dir.join(name);
         files.push((
-            format!("{}/binary-amd64/{name}", update.component),
+            format!("{}/binary-{}/{name}", update.component, crate::arch::current().deb_arch()),
             fs::metadata(&path)?.len(),
             sha256_hex(&path)?,
         ));

@@ -9,12 +9,12 @@ use crate::paths::Paths;
 use crate::proc::run_quiet;
 use crate::ui;
 
-const GRUB_CFG: &str = r#"set timeout=3
+const GRUB_CFG_TEMPLATE: &str = r#"set timeout=3
 set default=0
 terminal_output console
 
 menuentry "Senbit" {
-    linux /boot/bzImage console=ttyS0,115200 console=tty0 loglevel=3 net.ifnames=0 biosdevname=0
+    linux /boot/bzImage console={serial},115200 console=tty0 loglevel=3 net.ifnames=0 biosdevname=0
     initrd /boot/initramfs.cpio.gz
 }
 
@@ -29,11 +29,16 @@ fi
 
 if [ "$senbit_installed" = 1 ]; then
     menuentry "Senbit (repair an installed system)" {
-        linux /boot/bzImage console=ttyS0,115200 console=tty0 loglevel=3 net.ifnames=0 biosdevname=0 senbit.repair=1
+        linux /boot/bzImage console={serial},115200 console=tty0 loglevel=3 net.ifnames=0 biosdevname=0 senbit.repair=1
         initrd /boot/initramfs.cpio.gz
     }
 fi
 "#;
+
+/// The menu of the ISO, with the serial console of the target.
+fn grub_cfg() -> String {
+    GRUB_CFG_TEMPLATE.replace("{serial}", crate::arch::current().serial_console())
+}
 
 /// Détecte le nom de l'exécutable GRUB Rescue disponible sur l'hôte.
 fn find_grub_mkrescue() -> Result<&'static str> {
@@ -61,6 +66,7 @@ fn find_grub_mkrescue() -> Result<&'static str> {
 }
 
 pub fn build(p: &Paths) -> Result<()> {
+    crate::arch::require_native("The ISO")?;
     let kernel_image = p.kernel_image();
     let initramfs = p.initramfs();
 
@@ -84,7 +90,7 @@ pub fn build(p: &Paths) -> Result<()> {
 
     fs::copy(&kernel_image, iso_root.join("boot/bzImage"))?;
     fs::copy(&initramfs, iso_root.join("boot/initramfs.cpio.gz"))?;
-    fs::write(iso_root.join("boot/grub/grub.cfg"), GRUB_CFG)?;
+    fs::write(iso_root.join("boot/grub/grub.cfg"), grub_cfg())?;
 
     ui::info("Creating bootable ISO...");
 

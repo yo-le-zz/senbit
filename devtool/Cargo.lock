@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "devtool"
-version = "2.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "clap",

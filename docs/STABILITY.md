@@ -52,7 +52,7 @@ A file of another format is refused with a message. The kernel parameters `senbi
 - The website and the documentation addresses.
 - Hardware: only what [HARDWARE.md](HARDWARE.md) says was tried is known to work. A machine that is not in that
   table is untested, whatever the drivers.
-- Anything the roadmap calls *later*: ARM, other architectures, Secure Boot, Wi-Fi.
+- Anything the roadmap calls *later*: other architectures, Wi-Fi. (RAID, LVM/LUKS, dual boot, Secure Boot and ARM64 arrive in 1.1.0 as additions: they change nothing that is promised here.)
 
 ## Versions
 

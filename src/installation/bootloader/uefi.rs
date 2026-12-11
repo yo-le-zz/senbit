@@ -8,11 +8,14 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::log_info;
+use crate::filesystem::disk::detect_disks;
+use crate::installation::bootloader::others::{OtherSystem, detect_uefi};
+use crate::installation::bootloader::platform;
+use crate::installation::bootloader::secureboot;
+use crate::{log_info, log_warn};
 
 const EFI_BOOTLOADER_ID: &str = "Senbit";
-const GRUB_EFI_PLATFORM_PATHS: &[&str] =
-    &["/usr/lib/grub/x86_64-efi", "/usr/lib64/grub/x86_64-efi"];
+const GRUB_EFI_PLATFORM_PATHS: &[&str] = platform::GRUB_EFI_DIRS;
 
 const GRUB_INSTALL_PATHS: &[&str] = &[
     "/usr/sbin/grub-install",
@@ -20,6 +23,18 @@ const GRUB_INSTALL_PATHS: &[&str] = &[
     "/usr/sbin/grub2-install",
     "/usr/bin/grub2-install",
 ];
+
+/// Whose ESP the bootloader uses.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EspMode {
+    /// The installer created (and formatted) the ESP: Senbit owns it, the fallback loader
+    /// EFI/BOOT/BOOTX64.EFI is written, and no NVRAM entry is needed.
+    Dedicated,
+    /// Dual boot: the ESP already belongs to Windows or another Linux. Nothing is formatted, the
+    /// fallback loader is only written if there is none, and an NVRAM entry is registered with
+    /// efibootmgr (through grub-install) so that Senbit shows up in the firmware menu.
+    Shared,
+}
 
 fn find_grub_efi_platform_dir() -> Result<PathBuf> {
     for path in GRUB_EFI_PLATFORM_PATHS {
@@ -31,7 +46,7 @@ fn find_grub_efi_platform_dir() -> Result<PathBuf> {
     }
 
     bail!(
-        "GRUB x86_64-efi modules not found. Checked: {}. \
+        "GRUB EFI modules not found. Checked: {}. \
          The live system must include GRUB EFI modules.",
         GRUB_EFI_PLATFORM_PATHS.join(", ")
     );
@@ -121,6 +136,42 @@ fn find_efi_partition(disk: &Path) -> Result<PathBuf> {
     }
 
     bail!("EFI System Partition not found on {}", disk.display());
+}
+
+/// Dual boot: the ESP of the chosen disk, or else the first one found on any disk (Windows is
+/// often on another disk than the one Senbit goes to).
+pub fn find_shared_efi_partition(disk: &Path) -> Result<PathBuf> {
+    if let Ok(partition) = find_efi_partition(disk) {
+        return Ok(partition);
+    }
+
+    for name in detect_disks() {
+        let other = PathBuf::from(format!("/dev/{name}"));
+        if other == disk {
+            continue;
+        }
+        if let Ok(partition) = find_efi_partition(&other) {
+            return Ok(partition);
+        }
+    }
+
+    bail!("no EFI System Partition found on any disk")
+}
+
+/// grub-install registers the boot entry through efibootmgr, which needs the EFI variables.
+/// Best effort: already mounted, or not supported by the kernel, is not an error here.
+pub(crate) fn mount_efivarfs() {
+    let (Ok(source), Ok(target), Ok(fstype)) = (
+        CString::new("efivarfs"),
+        CString::new("/sys/firmware/efi/efivars"),
+        CString::new("efivarfs"),
+    ) else {
+        return;
+    };
+
+    unsafe {
+        libc::mount(source.as_ptr(), target.as_ptr(), fstype.as_ptr(), 0, std::ptr::null());
+    }
 }
 
 /*
@@ -229,7 +280,7 @@ fn prepare_efi_directories(efi_directory: &Path) -> Result<()> {
     Ok(())
 }
 
-fn install_grub(mount_point: &Path, efi_directory: &Path) -> Result<()> {
+fn install_grub(mount_point: &Path, efi_directory: &Path, nvram: bool) -> Result<()> {
     let grub_platform_dir = find_grub_efi_platform_dir()?;
     let grub_install = find_grub_install()?;
 
@@ -243,30 +294,47 @@ fn install_grub(mount_point: &Path, efi_directory: &Path) -> Result<()> {
     log_info!("{}", "Installing GRUB for x86_64 UEFI...".cyan());
 
     /*
-     * --no-nvram: do not call efibootmgr (not needed to boot, the
-     * fallback loader EFI/BOOT/BOOTX64.EFI is created below).
+     * Dedicated ESP: --no-nvram (not needed to boot, the fallback loader EFI/BOOT/BOOTX64.EFI
+     * is created below). Shared ESP: the entry is registered in the firmware, because the
+     * fallback loader belongs to the other system; when efibootmgr fails, grub-install is run
+     * again without it and the user is told.
      */
-    let status = Command::new(&grub_install)
-        .args([
-            "--target=x86_64-efi",
+    let target_arg = format!("--target={}", platform::GRUB_EFI_TARGET);
+    let run = |no_nvram: bool| -> Result<bool> {
+        let mut command = Command::new(&grub_install);
+        command.args([
+            target_arg.as_str(),
             "--efi-directory",
             efi_directory.to_str().context("Invalid EFI directory")?,
             "--boot-directory",
             boot_directory.to_str().context("Invalid boot directory")?,
             "--bootloader-id",
             EFI_BOOTLOADER_ID,
-            "--no-nvram",
             "--recheck",
-        ])
-        .status()
-        .with_context(|| {
+        ]);
+        if no_nvram {
+            command.arg("--no-nvram");
+        }
+        let status = command.status().with_context(|| {
             format!(
                 "Failed to execute /usr/sbin/grub-install: {}",
                 std::io::Error::last_os_error()
             )
         })?;
+        Ok(status.success())
+    };
 
-    if !status.success() {
+    if nvram {
+        if run(false)? {
+            return Ok(());
+        }
+        log_warn!(
+            "grub-install could not register the boot entry in the firmware (efibootmgr). \
+             Installing without it: add the 'Senbit' entry from the firmware menu."
+        );
+    }
+
+    if !run(true)? {
         bail!("grub-install failed");
     }
 
@@ -277,7 +345,7 @@ fn verify_grub_installation(efi_directory: &Path) -> Result<()> {
     let loader = efi_directory
         .join("EFI")
         .join(EFI_BOOTLOADER_ID)
-        .join("grubx64.efi");
+        .join(platform::GRUB_EFI);
 
     if !loader.exists() {
         bail!("GRUB EFI loader was not found: {}", loader.display());
@@ -286,16 +354,22 @@ fn verify_grub_installation(efi_directory: &Path) -> Result<()> {
     Ok(())
 }
 
-fn create_fallback_loader(efi_directory: &Path) -> Result<()> {
+fn create_fallback_loader(efi_directory: &Path, overwrite: bool) -> Result<()> {
     let source = efi_directory
         .join("EFI")
         .join(EFI_BOOTLOADER_ID)
-        .join("grubx64.efi");
+        .join(platform::GRUB_EFI);
 
-    let fallback = efi_directory.join("EFI").join("BOOT").join("BOOTX64.EFI");
+    let fallback = efi_directory.join("EFI").join("BOOT").join(platform::FALLBACK_LOADER);
 
     if !source.exists() {
         bail!("GRUB loader does not exist: {}", source.display());
+    }
+
+    // The fallback loader of a shared ESP is another system's: never replace it.
+    if !overwrite && fallback.exists() {
+        log_info!("Keeping the existing fallback loader {}", fallback.display());
+        return Ok(());
     }
 
     fs::copy(&source, &fallback).context("Failed to create UEFI fallback loader")?;
@@ -320,14 +394,22 @@ fn unmount_efi_partition(efi_directory: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn install_uefi(mount_point: &Path, disk: &Path) -> Result<()> {
+pub fn install_uefi(
+    mount_point: &Path,
+    disk: &Path,
+    mode: EspMode,
+    force_secure_boot: bool,
+) -> Result<Vec<OtherSystem>> {
     log_info!("{}", "Setting up UEFI bootloader...".cyan().bold());
 
     check_uefi_environment()?;
 
     log_info!("{}", "Searching for EFI System Partition...".cyan());
 
-    let efi_partition = find_efi_partition(disk)?;
+    let efi_partition = match mode {
+        EspMode::Dedicated => find_efi_partition(disk)?,
+        EspMode::Shared => find_shared_efi_partition(disk)?,
+    };
 
     log_info!(
         "{}",
@@ -340,13 +422,29 @@ pub fn install_uefi(mount_point: &Path, disk: &Path) -> Result<()> {
 
     verify_efi_mount(&efi_directory)?;
 
+    // Looked for BEFORE GRUB adds its own directory.
+    let others = if mode == EspMode::Shared { detect_uefi(&efi_directory) } else { Vec::new() };
+    for other in &others {
+        log_info!("Other system found: {} ({})", other.title, other.file);
+    }
+
+    // Needed by efibootmgr (shared ESP) and to know whether Secure Boot is on.
+    mount_efivarfs();
+    let secure = force_secure_boot || secureboot::firmware_enabled();
+
     prepare_efi_directories(&efi_directory)?;
 
-    install_grub(mount_point, &efi_directory)?;
+    install_grub(mount_point, &efi_directory, mode == EspMode::Shared)?;
 
     verify_grub_installation(&efi_directory)?;
 
-    create_fallback_loader(&efi_directory)?;
+    if secure {
+        // The signed chain replaces what grub-install just wrote: shim -> signed GRUB -> signed kernel.
+        log_info!("Secure Boot: installing shim and the signed GRUB");
+        secureboot::install(mount_point, &efi_directory, &efi_partition, mode == EspMode::Dedicated)?;
+    } else {
+        create_fallback_loader(&efi_directory, mode == EspMode::Dedicated)?;
+    }
 
     unmount_efi_partition(&efi_directory)?;
 
@@ -355,5 +453,5 @@ pub fn install_uefi(mount_point: &Path, disk: &Path) -> Result<()> {
         "UEFI bootloader installed successfully!".green().bold()
     );
 
-    Ok(())
+    Ok(others)
 }

@@ -16,6 +16,24 @@ use crate::{gitutil, ui};
 
 /// Configure le compilateur C et le linker pour les builds Rust ciblant musl.
 pub(crate) fn configure_rust_command(cmd: &mut Command, target: &str) -> Result<()> {
+    if target == "aarch64-unknown-linux-musl" {
+        // Cross build: the GNU cross compiler links the static musl binaries.
+        let compiler = "aarch64-linux-gnu-gcc";
+        let available = Command::new(compiler)
+            .arg("--version")
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false);
+        if !available {
+            bail!(
+                "Missing cross compiler: {compiler}\n\
+                 Install it with: sudo apt install gcc-aarch64-linux-gnu (or dnf install gcc-aarch64-linux-gnu)"
+            );
+        }
+        cmd.env("CC_aarch64_unknown_linux_musl", compiler);
+        cmd.env("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER", compiler);
+    }
+
     if target == "x86_64-unknown-linux-musl" {
         let compiler = "musl-gcc";
 

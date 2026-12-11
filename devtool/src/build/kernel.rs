@@ -20,24 +20,22 @@ use crate::{gitutil, ui};
 /// sauve la mise, mais en UEFI il n'y a PAS de mode texte VGA : sans
 /// framebuffer le noyau tourne "à l'aveugle" (écran noir, aucun println!).
 const REQUIRED_CONFIG: &[&str] = &[
-    // console virtuelle + console sur framebuffer
+    // Console virtuelle + framebuffer
     "VT",
     "VT_CONSOLE",
     "FB",
     "FRAMEBUFFER_CONSOLE",
     "FONTS",
     "FONT_8x16",
-    // framebuffer laissé par le firmware UEFI (GOP)
+
+    // Framebuffer UEFI
     "FB_EFI",
     "SYSFB_SIMPLEFB",
+    "DRM",
     "DRM_SIMPLEDRM",
     "DRM_FBDEV_EMULATION",
-    // GPU émulés courants (QEMU std VGA, VirtualBox)
-    "DRM_BOCHS",
-    "DRM_VBOXVIDEO",
-    // requis par systemd (PID 1) - déjà dans le defconfig actuel, épinglés
-    // ici pour qu'un changement amont ne les retire pas en silence
-    // `devtool run --debug` passes its flag to the guest through QEMU fw_cfg
+
+    // Requis par systemd
     "FW_CFG_SYSFS",
     "DEVTMPFS",
     "CGROUPS",
@@ -52,18 +50,15 @@ const REQUIRED_CONFIG: &[&str] = &[
     "TMPFS_POSIX_ACL",
     "AUTOFS_FS",
     "NAMESPACES",
-    // utilisés par l'installeur
+
+    // Installeur
     "ISO9660_FS",
     "VFAT_FS",
     "NLS_CODEPAGE_437",
     "NLS_ISO8859_1",
-    // Docker: without overlayfs dockerd falls back to devicemapper, which fails
-    // ("devicemapper: Error running deviceCreate (CreatePool) dm_task_run failed").
+
+    // Docker
     "OVERLAY_FS",
-    // Docker: iptables (nft backend of Debian) must be able to create the `nat` table.
-    // NF_TABLES_IPV4 / NF_TABLES_IPV6 are bool options WITHOUT default: without them
-    // dockerd stops with "iptables ... TABLE_ADD failed (Operation not supported):
-    // table nat" (kernel 6.18: net/ipv4/netfilter/Kconfig).
     "NF_TABLES",
     "NF_TABLES_IPV4",
     "NF_TABLES_IPV6",
@@ -72,6 +67,12 @@ const REQUIRED_CONFIG: &[&str] = &[
     "NF_NAT",
     "VETH",
     "BRIDGE",
+];
+
+/// Pilotes graphiques virtuels facultatifs.
+const OPTIONAL_GRAPHICS_CONFIG: &[&str] = &[
+    "DRM_BOCHS",
+    "DRM_VBOXVIDEO",
 ];
 
 /// Options utiles mais dont l'absence ne doit pas bloquer la compilation
@@ -281,6 +282,88 @@ const RECOMMENDED_CONFIG: &[&str] = &[
     "NET_VENDOR_MARVELL",
     "SKY2",
     "VMXNET3",
+    // ---- Server storage (docs/SERVER.md) -----------------------------------------------------
+    // Software RAID, every level: 0, 1, 10, 4/5/6 (and linear where the kernel still has it).
+    "MD",
+    "BLK_DEV_MD",
+    "MD_RAID0",
+    "MD_RAID1",
+    "MD_RAID10",
+    "MD_RAID456",
+    "MD_LINEAR",
+    // Device mapper: LVM (linear, thin, snapshots, mirrors, RAID), disk encryption, multipath.
+    "BLK_DEV_DM",
+    "DM_UEVENT",
+    "DM_CRYPT",
+    "DM_SNAPSHOT",
+    "DM_THIN_PROVISIONING",
+    "DM_MIRROR",
+    "DM_RAID",
+    "DM_MULTIPATH",
+    "DM_INTEGRITY",
+    // What dm-crypt needs: AES (with the CPU instructions), XTS, the hashes of the key derivation.
+    "CRYPTO_AES",
+    "CRYPTO_AES_NI_INTEL",
+    "CRYPTO_XTS",
+    "CRYPTO_SHA256",
+    "CRYPTO_SHA512",
+    "CRYPTO_USER_API_HASH",
+    "CRYPTO_USER_API_SKCIPHER",
+    // Hardware RAID controllers and SAS/SATA host adapters: they show their disks or their logical
+    // volumes as ordinary disks.
+    "SCSI_LOWLEVEL",
+    "SCSI_SAS_ATTRS",
+    "SCSI_SAS_LIBSAS",
+    "SCSI_MPT3SAS",
+    "MEGARAID_SAS",
+    "MEGARAID_NEWGEN",
+    "SCSI_HPSA",
+    "SCSI_SMARTPQI",
+    "SCSI_AACRAID",
+    "SCSI_ARCMSR",
+    "SCSI_3W_9XXX",
+    "SCSI_3W_SAS",
+    "SCSI_PM8001",
+    "SCSI_QLA_FC",
+    "SCSI_LPFC",
+    "SCSI_FC_ATTRS",
+    "BLK_DEV_SR",
+    "CHR_DEV_SG",
+    "CHR_DEV_ST",
+    // Network storage: iSCSI initiator, NVMe over TCP, NFS and SMB clients, the NFS server.
+    "SCSI_ISCSI_ATTRS",
+    "ISCSI_TCP",
+    "NVME_CORE",
+    "NVME_MULTIPATH",
+    "NVME_TCP",
+    "VMD",
+    "BLK_DEV_NBD",
+    "NFS_FS",
+    "NFS_V3",
+    "NFS_V4",
+    "NFSD",
+    "NFSD_V4",
+    "CIFS",
+    // Server networking: bonding, bridges, VLANs, virtual interfaces, tunnels, better congestion
+    // control and queuing.
+    "BONDING",
+    "BRIDGE",
+    "VLAN_8021Q",
+    "MACVLAN",
+    "IPVLAN",
+    "VXLAN",
+    "TUN",
+    "WIREGUARD",
+    "TCP_CONG_BBR",
+    "NET_SCH_FQ",
+    "NET_SCH_FQ_CODEL",
+    // Reliability reports of servers: machine checks and the ACPI error tables.
+    "X86_MCE",
+    "X86_MCE_INTEL",
+    "X86_MCE_AMD",
+    "ACPI_APEI",
+    "ACPI_APEI_GHES",
+    "EDAC",
 ];
 
 /// Options forcées à « non ». `dummy0` : avec CONFIG_DUMMY=y le noyau crée une
@@ -289,6 +372,17 @@ const RECOMMENDED_CONFIG: &[&str] = &[
 /// un .config créé par un build précédent la contient déjà.)
 const DISABLED_CONFIG: &[&str] = &["DUMMY"];
 
+/// Raspberry Pi 5 and QEMU `virt` (arm64): enabled when they exist in the pinned kernel, never
+/// required (a name that this version does not have is dropped by olddefconfig). The boot logs of
+/// `devtool build pi-image` say what is missing.
+const ARM64_CONFIG: &[&str] = &[
+    "ARCH_BCM", "ARCH_BCM2835", "ARCH_BRCMSTB", "PINCTRL_BCM2712", "PINCTRL_RP1", "MFD_RP1", "BCM2835_MBOX",
+    "RASPBERRYPI_FIRMWARE", "RASPBERRYPI_POWER", "MMC_SDHCI_IPROC", "MMC_BCM2835", "I2C_BRCMSTB",
+    "BCM2835_WDT", "SERIAL_AMBA_PL011", "SERIAL_AMBA_PL011_CONSOLE", "PCIE_BRCMSTB", "USB_XHCI_PLATFORM",
+    "MACB", "GPIO_RP1", "DRM_VC4", "RESET_RASPBERRYPI", "ARM_SCMI_PROTOCOL", "VIRTIO_PCI", "VIRTIO_BLK",
+    "VIRTIO_NET", "PCI_HOST_GENERIC",
+];
+
 fn apply_required_config(p: &Paths) -> Result<()> {
     let build_dir = p.kernel_build_dir();
     let config = build_dir.join(".config");
@@ -296,17 +390,26 @@ fn apply_required_config(p: &Paths) -> Result<()> {
 
     let mut cmd = Command::new(&script);
     cmd.arg("--file").arg(&config);
-    for opt in REQUIRED_CONFIG.iter().chain(RECOMMENDED_CONFIG) {
+    for opt in REQUIRED_CONFIG
+        .iter()
+        .chain(RECOMMENDED_CONFIG)
+        .chain(OPTIONAL_GRAPHICS_CONFIG)
+    {
         cmd.arg("-e").arg(opt);
     }
     for opt in DISABLED_CONFIG {
         cmd.arg("-d").arg(opt);
     }
+    if crate::arch::current() == crate::arch::Arch::Aarch64 {
+        for opt in ARM64_CONFIG {
+            cmd.arg("-e").arg(opt);
+        }
+    }
     run_quiet(&mut cmd)?;
 
     let o = format!("O={}", build_dir.display());
     run_quiet(
-        Command::new("make")
+        crate::arch::kernel_make()
             .arg("-C")
             .arg(p.kernel_dir())
             .arg(&o)
@@ -319,7 +422,9 @@ fn apply_required_config(p: &Paths) -> Result<()> {
     let missing: Vec<&str> = REQUIRED_CONFIG
         .iter()
         .copied()
-        .filter(|opt| !text.lines().any(|l| l == format!("CONFIG_{opt}=y")))
+        .filter(|opt| {
+            !text.lines().any(|l| l == format!("CONFIG_{opt}=y"))
+        })
         .collect();
 
     let skipped: Vec<&str> = RECOMMENDED_CONFIG
@@ -334,6 +439,23 @@ fn apply_required_config(p: &Paths) -> Result<()> {
         ));
     }
 
+    let skipped_graphics: Vec<&str> = OPTIONAL_GRAPHICS_CONFIG
+        .iter()
+        .copied()
+        .filter(|opt| {
+            !text.lines().any(|l| {
+                l == format!("CONFIG_{opt}=y") || l == format!("CONFIG_{opt}=m")
+            })
+        })
+        .collect();
+    
+    if !skipped_graphics.is_empty() {
+        ui::warn(format!(
+            "optional graphics drivers not enabled: {}",
+            skipped_graphics.join(" ")
+        ));
+    }
+    
     if !missing.is_empty() {
         bail!(
             "kernel options could not be enabled (missing dependency?):\n  {}",
@@ -406,13 +528,13 @@ pub fn build(p: &Paths, cache: &mut Cache, jobs: usize) -> Result<()> {
     let o = format!("O={}", build_dir.display());
 
     if !build_dir.join(".config").is_file() {
-        ui::info("Creating x86_64 kernel configuration...");
+        ui::info(format!("Creating {} kernel configuration...", crate::arch::current().name()));
         run_quiet(
-            Command::new("make")
+            crate::arch::kernel_make()
                 .arg("-C")
                 .arg(&dir)
                 .arg(&o)
-                .arg("x86_64_defconfig"),
+                .arg(crate::arch::current().defconfig()),
         )?;
     }
 
@@ -427,7 +549,7 @@ pub fn build(p: &Paths, cache: &mut Cache, jobs: usize) -> Result<()> {
 
     let spin = ui::spinner("Compiling Linux kernel (this can take a while)...");
     let result = run_quiet(
-        Command::new("make")
+        crate::arch::kernel_make()
             .arg("-C")
             .arg(&dir)
             .arg(&o)

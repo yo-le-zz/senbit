@@ -6,7 +6,8 @@ use std::path::{Path, PathBuf};
 
 use crate::{log_info, log_warn};
 
-use crate::installation::bootloader::uefi;
+use crate::installation::bootloader::others::{self, OtherSystem};
+use crate::installation::bootloader::uefi::{self, EspMode};
 
 /* ============================================================
 Boot mode
@@ -16,10 +17,14 @@ Boot mode
 pub enum BootMode {
     Legacy,
     Efi,
+    /// Raspberry Pi: the firmware boots from a FAT partition, no GRUB (bootloader/pi.rs).
+    RaspberryPi,
 }
 
 pub fn detect_boot_mode() -> Result<BootMode> {
-    if Path::new("/sys/firmware/efi").exists() {
+    if crate::installation::bootloader::pi::is_raspberry_pi() {
+        Ok(BootMode::RaspberryPi)
+    } else if Path::new("/sys/firmware/efi").exists() {
         Ok(BootMode::Efi)
     } else {
         Ok(BootMode::Legacy)
@@ -194,12 +199,20 @@ fn install_legacy(mount_point: &Path, disk: &Path) -> Result<()> {
 Bootloader installation
 ============================================================ */
 
-fn install_bootloader(mode: &BootMode, mount_point: &Path, disk: &Path) -> Result<()> {
+fn install_bootloader(
+    mode: &BootMode,
+    mount_point: &Path,
+    disk: &Path,
+    esp: EspMode,
+    secure_boot: bool,
+) -> Result<Vec<OtherSystem>> {
     match mode {
         BootMode::Legacy => {
             log_info!("{}", "Installing GRUB in Legacy mode...".cyan());
 
             install_legacy(mount_point, disk)?;
+
+            Ok(Vec::new())
         }
 
         BootMode::Efi => {
@@ -212,11 +225,12 @@ fn install_bootloader(mode: &BootMode, mount_point: &Path, disk: &Path) -> Resul
              */
             let disk = parent_disk(disk)?;
 
-            uefi::install_uefi(mount_point, &disk)?;
+            uefi::install_uefi(mount_point, &disk, esp, secure_boot)
         }
-    }
 
-    Ok(())
+        // Written by `setup_bootloader` (it needs the root UUID): nothing to do per disk.
+        BootMode::RaspberryPi => Ok(Vec::new()),
+    }
 }
 
 /* ============================================================
@@ -393,11 +407,12 @@ terminal_output console
 set gfxpayload=keep
 
 menuentry "Senbit" {{
-    linux /boot/vmlinuz root=UUID={} rw console=ttyS0,115200 console=tty0 loglevel=3 net.ifnames=0 biosdevname=0
+    linux /boot/vmlinuz root=UUID={} rw console={},115200 console=tty0 loglevel=3 net.ifnames=0 biosdevname=0
     initrd /boot/initramfs.cpio.gz
 }}
 "#,
-        root_uuid
+        root_uuid,
+        crate::installation::bootloader::platform::SERIAL_CONSOLE
     );
 
     std::fs::write(grub_directory.join("grub.cfg"), config)?;
@@ -409,7 +424,41 @@ menuentry "Senbit" {{
 Public bootloader setup
 ============================================================ */
 
-pub fn setup_bootloader(mount_point: &Path, disk: &Path, root_uuid: &str) -> Result<()> {
+/// What differs from a plain installation on one whole disk.
+#[derive(Clone, Debug, Default)]
+pub struct BootOptions {
+    /// Dual boot: the ESP (UEFI) or the MBR (BIOS) is shared with the other systems.
+    pub shared: bool,
+    /// RAID: the other disks of the array. GRUB is installed on each of them, so that the machine
+    /// boots whichever disk is still there.
+    pub extra_disks: Vec<PathBuf>,
+    /// Install the Secure Boot chain even if the firmware does not enforce it (it is detected otherwise).
+    pub secure_boot: bool,
+}
+
+/// /etc/senbit/grub-extra.cfg: the entries of the other systems, appended to grub.cfg by
+/// /usr/lib/senbit/grub-config. Removed when there is none (a reinstallation must not keep the
+/// entries of a previous one).
+fn write_extra_config(mount_point: &Path, mode: BootMode, others: &[OtherSystem], shared: bool) -> Result<()> {
+    let path = mount_point.join("etc/senbit/grub-extra.cfg");
+
+    let wanted = shared && (mode == BootMode::Legacy || !others.is_empty());
+    if !wanted {
+        let _ = std::fs::remove_file(&path);
+        return Ok(());
+    }
+
+    std::fs::create_dir_all(mount_point.join("etc/senbit"))?;
+    std::fs::write(&path, others::grub_snippet(others, mode == BootMode::Legacy))?;
+    Ok(())
+}
+
+pub fn setup_bootloader(
+    mount_point: &Path,
+    disk: &Path,
+    root_uuid: &str,
+    options: &BootOptions,
+) -> Result<()> {
     let mode = detect_boot_mode()?;
 
     match mode {
@@ -420,13 +469,28 @@ pub fn setup_bootloader(mount_point: &Path, disk: &Path, root_uuid: &str) -> Res
         BootMode::Efi => {
             log_info!("{}", "Boot mode: EFI".cyan());
         }
+
+        BootMode::RaspberryPi => {
+            log_info!("{}", "Boot mode: Raspberry Pi firmware".cyan());
+            // No ISO, no GRUB: the firmware partition is the whole bootloader.
+            return crate::installation::bootloader::pi::install(mount_point, root_uuid);
+        }
     }
 
     install_boot_files(mount_point)?;
 
     verify_boot_files(mount_point)?;
 
-    install_bootloader(&mode, mount_point, disk)?;
+    let esp = if options.shared { EspMode::Shared } else { EspMode::Dedicated };
+
+    let others = install_bootloader(&mode, mount_point, disk, esp, options.secure_boot)?;
+
+    for extra in &options.extra_disks {
+        log_info!("Installing the bootloader on the RAID disk {}...", extra.display());
+        install_bootloader(&mode, mount_point, extra, esp, options.secure_boot)?;
+    }
+
+    write_extra_config(mount_point, mode, &others, options.shared)?;
 
     write_bootloader_config(mount_point, root_uuid)?;
 

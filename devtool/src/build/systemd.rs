@@ -310,6 +310,7 @@ fn meson_command() -> Result<Command> {
 }
 
 pub fn build(p: &Paths, cache: &mut Cache, jobs: usize) -> Result<()> {
+    crate::arch::require_native("systemd")?;
     let (_, sha) = verify(p)?;
     crate::patches::apply(p, "systemd", "systemd", &p.systemd_dir())?;
     let (options, skipped) = usable_options(&p.systemd_dir());
@@ -419,7 +420,7 @@ pub(crate) fn host_library(soname: &str) -> Option<String> {
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter(|l| l.trim_start().starts_with(soname))
-        .filter(|l| l.contains("x86-64"))
+        .filter(|l| l.contains(crate::arch::current().ldconfig_tag()))
         .filter_map(|l| l.split_once("=>").map(|(_, p)| p.trim().to_string()))
         .next()
 }
@@ -729,6 +730,7 @@ pub fn install_into_rootfs(p: &Paths, rootfs: &Path) -> Result<()> {
         "usr/lib/senbit/update-snapshot",
         "usr/sbin/rollback",
         "usr/sbin/snapshot",
+        "usr/sbin/senbit-migrate",
         "usr/lib/senbit/firewall",
         "usr/lib/senbit/repair",
         "usr/lib/senbit/provision",

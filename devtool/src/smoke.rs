@@ -32,6 +32,9 @@ use crate::proc;
 use crate::ui;
 
 const DISK_SIZE: &str = "6G";
+/// `--raid`: three disks (the answers file says layout = "raid", level 5).
+const RAID_DISKS: usize = 3;
+const RAID_DISK_SIZE: &str = "4G";
 const INSTALL_TIMEOUT_SECONDS: u32 = 1800;
 const BOOT_TIMEOUT_SECONDS: u32 = 900;
 
@@ -75,12 +78,29 @@ fn press_power_button(socket: &Path) -> Result<()> {
     bail!("cannot reach the QEMU monitor {}: {}", socket.display(), last_error.map(|e| e.to_string()).unwrap_or_default())
 }
 
-pub fn run(p: &Paths, uefi: bool) -> Result<()> {
+/// The disks of the test machine: one, or the three of the RAID test (smoke.qcow2, smoke-2...).
+fn disk_paths(work: &Path, raid: bool) -> Vec<std::path::PathBuf> {
+    let count = if raid { RAID_DISKS } else { 1 };
+    (1..=count)
+        .map(|n| if n == 1 { work.join("smoke.qcow2") } else { work.join(format!("smoke-{n}.qcow2")) })
+        .collect()
+}
+
+/// QEMU takes the first disk from `image::qemu`; the others are added here.
+fn add_extra_disks(cmd: &mut std::process::Command, disks: &[std::path::PathBuf]) {
+    for extra in disks.iter().skip(1) {
+        cmd.arg("-drive").arg(format!("file={},format=qcow2", extra.display()));
+    }
+}
+
+pub fn run(p: &Paths, uefi: bool, raid: bool) -> Result<()> {
+    // arm64 boots from UEFI only.
+    let uefi = uefi || crate::arch::current() != crate::arch::Arch::X86_64;
     let iso = p.iso_dist();
     if !iso.is_file() {
         bail!("Senbit ISO not found:\n  {}\nBuild it first: devtool build", iso.display());
     }
-    let source = p.r("tests/smoke/install.toml");
+    let source = p.r(if raid { "tests/smoke/install-raid.toml" } else { "tests/smoke/install.toml" });
     if !source.is_file() {
         bail!("the answers file of the test is missing: {}", source.display());
     }
@@ -88,24 +108,34 @@ pub fn run(p: &Paths, uefi: bool) -> Result<()> {
     let work = p.r("build/smoke");
     fs::create_dir_all(&work)?;
     let prepared = work.join("answers.toml");
-    let disk = work.join("smoke.qcow2");
+    let disks = disk_paths(&work, raid);
+    let disk = disks[0].clone();
     let socket = work.join("monitor.sock");
     let console_log = work.join("console.log");
-    for old in [&disk, &socket] {
+    for old in disks.iter().chain(std::iter::once(&socket)) {
         let _ = fs::remove_file(old);
     }
 
     // The machine stays up after its first boot: the power button is pressed on a running system.
     answers::prepare_for_image(&source, &prepared, false)?;
 
-    ui::info(format!("Creating the test disk ({DISK_SIZE})..."));
-    proc::run(host::command("qemu-img").args(["create", "-f", "qcow2"]).arg(&disk).arg(DISK_SIZE))?;
+    let size = if raid { RAID_DISK_SIZE } else { DISK_SIZE };
+    ui::info(format!("Creating {} test disk(s) ({size} each)...", disks.len()));
+    for each in &disks {
+        proc::run(host::command("qemu-img").args(["create", "-f", "qcow2"]).arg(each).arg(size))?;
+    }
     let firmware = image::firmware(&work, uefi)?;
-    let mode = if uefi { "UEFI" } else { "BIOS" };
+    let mode = match (uefi, raid) {
+        (true, true) => "UEFI, RAID",
+        (true, false) => "UEFI",
+        (false, true) => "BIOS, RAID",
+        (false, false) => "BIOS",
+    };
 
     // ---- 1. unattended installation -----------------------------------------------------------
     ui::info(format!("Test 1/2 ({mode}): unattended installation..."));
     let mut install = image::qemu(&disk, firmware.as_ref(), None, INSTALL_TIMEOUT_SECONDS);
+    add_extra_disks(&mut install, &disks);
     install.args(["-cdrom"]).arg(&iso).args(["-boot", "d"]);
     install.args(["-fw_cfg"]).arg(format!("name=opt/senbit/install.toml,file={}", prepared.display()));
     if !image::run_watching(install, INSTALL_DONE)? {
@@ -116,6 +146,7 @@ pub fn run(p: &Paths, uefi: bool) -> Result<()> {
     // ---- 2. first boot, self-test, power button -----------------------------------------------
     ui::info(format!("Test 2/2 ({mode}): first boot, self-test, power button..."));
     let mut boot = image::qemu(&disk, firmware.as_ref(), Some(&socket), BOOT_TIMEOUT_SECONDS);
+    add_extra_disks(&mut boot, &disks);
     boot.args(["-boot", "c"]);
     boot.stdin(Stdio::null()).stdout(Stdio::piped());
 
@@ -181,6 +212,16 @@ fn verdict(outcome: &Outcome, console_log: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_raid_test_has_three_disks() {
+        let work = Path::new("/tmp/smoke");
+        assert_eq!(disk_paths(work, false).len(), 1);
+        let raid = disk_paths(work, true);
+        assert_eq!(raid.len(), 3);
+        assert_eq!(raid[0], work.join("smoke.qcow2"));
+        assert_eq!(raid[2], work.join("smoke-3.qcow2"));
+    }
 
     #[test]
     fn the_self_test_lines_are_read() {

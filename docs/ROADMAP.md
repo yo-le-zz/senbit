@@ -160,28 +160,21 @@ pushed after.
 
 ## Later, not planned
 
-Ideas, with no order and no date: other architectures, management of several machines, remote
+Ideas, with no order and no date: architectures other than x86_64 and arm64, management of several machines, remote
 administration, a declarative configuration of the running system (beyond the install), Btrfs or LVM
 snapshots of the whole disk. They are taken up only when the milestones above are done.
 
 ### ARM64 and the Raspberry Pi 5
 
-Senbit runs on **x86_64 only** today: it does not boot on a Raspberry Pi. What a port needs, so that the cost is
-known before it is decided:
+Done in 1.1.0 (written, to be tested): see [ARCH.md](ARCH.md). What remains is **testing on a real Pi 5** and, if
+the pinned kernel lacks the RP1 drivers, switching to the Raspberry Pi fork of the kernel.
 
-- **Kernel**: an `arm64` build with the Pi 5 device tree (`bcm2712-rpi-5-b`). The RP1 chip, which carries the
-  Ethernet, the USB ports and the GPIO of the Pi 5, is only partly in mainline kernels: what the pinned
-  version covers has to be checked, and the Raspberry Pi fork may be needed.
-- **Userspace**: the Rust crates (`aarch64-unknown-linux-musl`), BusyBox, util-linux, Parted, systemd and
-  apt/dpkg built or fetched for `arm64`. `devtool` assumes x86_64 in many places (paths, targets, the Debian
-  architecture) and builds on the host: cross-compiling, or building on an ARM machine, has to be chosen.
-- **Boot**: a Pi has no BIOS, UEFI or GRUB. Its firmware reads a FAT partition (`config.txt`, `cmdline.txt`, the
-  kernel, the device tree, the initramfs). The boot counter, the "previous version" entry and the recovery entry
-  of 0.6.0 are GRUB features: the Pi firmware's `tryboot` would replace them.
-- **Installer and media**: no ISO. A bootable SD card or USB disk image that runs the installer, and a new boot
-  mode in the installer (detected from the device tree).
-- **Tests**: QEMU can run an `arm64` Senbit (kernel, userspace, installer) without a Pi, but not the Pi's own
-  firmware, RP1 or boot: those need the real board.
+## 1.1 — Server, dual boot, Secure Boot, ARM64 (written, to be tested)
+
+Details in [releases/1.1.0.md](releases/1.1.0.md): RAID installation ([SERVER.md](SERVER.md)), dual boot
+(`free-space`), LVM and LUKS root, `senbit-migrate` ([MIGRATION.md](MIGRATION.md)), Secure Boot ([SECUREBOOT.md](SECUREBOOT.md)),
+`--arch aarch64` and the Raspberry Pi boot mode ([ARCH.md](ARCH.md)). **Nothing of it has been compiled or run**:
+the version is released when `cargo test`, `devtool test`, `devtool test --uefi` and `devtool test --raid` pass.
 
 ## Always
 

@@ -1,4 +1,5 @@
 mod answers;
+mod arch;
 mod build;
 mod cache;
 mod checksum;
@@ -12,6 +13,9 @@ mod patches;
 mod paths;
 mod proc;
 mod run_vm;
+mod pi_image;
+mod release;
+mod secureboot;
 mod smoke;
 mod ui;
 
@@ -35,6 +39,10 @@ struct Cli {
     /// executable, then from the current directory; or $SENBIT_ROOT).
     #[arg(long, global = true)]
     root: Option<PathBuf>,
+
+    /// Target architecture: x86_64 (default) or aarch64 (docs/ARCH.md). Also $SENBIT_ARCH.
+    #[arg(long, global = true, value_name = "ARCH")]
+    arch: Option<String>,
 
     #[command(subcommand)]
     command: Commands,
@@ -82,6 +90,13 @@ enum Commands {
         /// Build the image with UEFI firmware instead of BIOS (`build image`).
         #[arg(long)]
         uefi: bool,
+
+        /// Everything a release needs, in release/<version>/: the ISO of every architecture that
+        /// can be built (this machine's own; the others in Docker), the .deb packages, a Raspberry
+        /// Pi image when the firmware is there, SHA256SUMS and the notes. Installs the Rust targets.
+        /// `--arch` restricts it to one architecture. Nothing is pushed (docs/RELEASING.md).
+        #[arg(long)]
+        release: bool,
     },
 
     /// The acceptance test of a release, in QEMU and with nobody at the keyboard: unattended
@@ -91,7 +106,22 @@ enum Commands {
         /// Test with UEFI firmware (OVMF) instead of BIOS.
         #[arg(long)]
         uefi: bool,
+        /// Install on a RAID 5 of three disks (tests/smoke/install-raid.toml) and check that the
+        /// installed system boots from the arrays (docs/SERVER.md).
+        #[arg(long)]
+        raid: bool,
     },
+
+    /// Make the Secure Boot signing key (keys/, not committed). Once it exists, the kernel and a
+    /// standalone GRUB are signed by the next build and the installer supports Secure Boot
+    /// (docs/SECUREBOOT.md).
+    #[command(name = "secureboot-keys")]
+    SecurebootKeys,
+
+    /// A bootable disk image of an installed Senbit for a Raspberry Pi 5 (SD card or USB drive):
+    /// dist/senbit-pi.img. Needs the arm64 build and Raspberry Pi's firmware files (docs/ARCH.md).
+    #[command(name = "pi-image")]
+    PiImage,
 
     /// List the Senbit native commands (commands/<name>/) or regenerate
     /// commands/INDEX.md. Add a command with ./newcmds.sh <name>.
@@ -139,6 +169,15 @@ enum CmdAction {
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
+    if let Some(arch) = &cli.arch {
+        // The steps read it through arch::current(): one source, whatever the way it was given.
+        unsafe { std::env::set_var(arch::ENV_ARCH, arch) };
+    }
+    if let Err(message) = arch::check_env() {
+        eprintln!("{} {message}", "Error:".red().bold());
+        return ExitCode::FAILURE;
+    }
+
     let paths = match Paths::resolve(cli.root) {
         Ok(p) => p,
         Err(e) => {
@@ -155,7 +194,20 @@ fn main() -> ExitCode {
             answers,
             image_size,
             uefi,
+            release,
         } => {
+            if release {
+                if target != build::Target::All {
+                    eprintln!("{} --release builds everything: the target '{target:?}' is ignored.", "Warning:".yellow().bold());
+                }
+                return match release::run(&paths, jobs, force) {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(error) => {
+                        eprintln!("{} {error:#}", "Error:".red().bold());
+                        ExitCode::FAILURE
+                    }
+                };
+            }
             // The build steps read these (see answers.rs).
             if let Some(file) = answers {
                 match std::fs::canonicalize(&file) {
@@ -173,7 +225,9 @@ fn main() -> ExitCode {
             build::run(&paths, target, jobs, force)
         }
         Commands::Doctor => deps::doctor(&paths),
-        Commands::Test { uefi } => smoke::run(&paths, uefi),
+        Commands::SecurebootKeys => secureboot::generate_keys(&paths),
+        Commands::PiImage => pi_image::build(&paths),
+        Commands::Test { uefi, raid } => smoke::run(&paths, uefi, raid),
         Commands::Install => deps::install(&paths),
         Commands::Get { component } => get::run_get(&paths, component),
         Commands::Cmd { action } => match action.unwrap_or(CmdAction::List) {

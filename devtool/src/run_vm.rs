@@ -245,7 +245,8 @@ pub fn run(
     // Firmware UEFI : couple CODE/VARS COHÉRENT (voir ovmf.rs). Un couple
     // incohérent ou une NVRAM obsolète empêche OVMF de démarrer sans aucune
     // erreur : log série vide + « Guest has not initialized the display ».
-    let ovmf = if cfg.boot == BootMode::Uefi {
+    let x86 = crate::arch::current() == crate::arch::Arch::X86_64;
+    let ovmf = if cfg.boot == BootMode::Uefi && x86 {
         Some(ovmf::find_firmware()?)
     } else {
         None
@@ -349,12 +350,16 @@ pub fn run(
 
     println!();
 
-    let mut cmd = host::command("qemu-system-x86_64");
+    let mut cmd = host::command(crate::arch::current().qemu_system());
 
-    cmd.arg("-enable-kvm")
-        .args(["-m", &cfg.ram])
+    cmd.args(crate::arch::current().qemu_machine());
+    if crate::arch::is_cross() {
+        cmd.args(["-cpu", "max"]);
+    } else {
+        cmd.arg("-enable-kvm").args(["-cpu", &cfg.cpu]);
+    }
+    cmd.args(["-m", &cfg.ram])
         .args(["-smp", &cfg.cpus])
-        .args(["-cpu", &cfg.cpu])
         .args([
             "-drive",
             &format!("file={},format={}", disk.display(), cfg.disk_format),
@@ -366,6 +371,15 @@ pub fn run(
     if let Some(file) = crate::answers::run_answers()? {
         cmd.args(["-fw_cfg", &format!("name=opt/senbit/install.toml,file={}", file.display())]);
         ui::info(format!("Answers file given to the VM: {}", file.display()));
+    }
+
+    // arm64: the `virt` machine only boots from UEFI (AAVMF), whatever `boot` says.
+    if !x86 {
+        fs::create_dir_all(&vm_dir)?;
+        if let Some((code, vars)) = crate::build::image::firmware(&vm_dir, true)? {
+            cmd.args(["-drive", &format!("if=pflash,format=raw,readonly=on,file={}", code.display())]);
+            cmd.args(["-drive", &format!("if=pflash,format=raw,file={}", vars.display())]);
+        }
     }
 
     // OVMF CODE: firmware en lecture seule.
