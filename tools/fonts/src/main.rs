@@ -8,7 +8,13 @@ const FONT_URL: &str =
 
 const FONT_NAME: &str = "Uni3-Terminus16.psf.gz";
 
-const OUTPUT_PATH: &str = "build/tools/generated/fonts";
+
+/// `build/` for x86_64, `build-aarch64/` for arm64: devtool sets SENBIT_BUILD_DIR so that two
+/// architectures built in the same checkout never share a generated directory.
+fn output_path() -> String {
+    let build = std::env::var("SENBIT_BUILD_DIR").unwrap_or_else(|_| "build".to_string());
+    format!("{build}/tools/generated/fonts")
+}
 
 fn download_package(destination: &Path) -> Result<()> {
     println!(
@@ -114,7 +120,7 @@ fn extract_font(
 
 fn run() -> Result<()> {
     let output =
-        PathBuf::from(OUTPUT_PATH);
+        PathBuf::from(output_path());
 
     fs::create_dir_all(&output)
         .context("Failed to create font output directory")?;

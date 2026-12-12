@@ -9,7 +9,13 @@ use colored::Colorize;
 use std::path::Path;
 
 const CONFIG_PATH: &str = "tools/grub/config.toml";
-const OUTPUT_PATH: &str = "build/tools/generated/grub";
+
+/// `build/` for x86_64, `build-aarch64/` for arm64: devtool sets SENBIT_BUILD_DIR so that two
+/// architectures built in the same checkout never share a generated directory.
+fn output_path() -> String {
+    let build = std::env::var("SENBIT_BUILD_DIR").unwrap_or_else(|_| "build".to_string());
+    format!("{build}/tools/generated/grub")
+}
 
 fn fix_missing_files(source: &Path) -> Result<()> {
     let extra_deps = source.join("grub-core/extra_deps.lst");
@@ -45,7 +51,8 @@ fn fix_missing_files(source: &Path) -> Result<()> {
 fn run() -> Result<()> {
     let config = config::Config::load(CONFIG_PATH)?;
 
-    let output = Path::new(OUTPUT_PATH);
+    let output_dir = output_path();
+    let output = Path::new(&output_dir);
 
     std::fs::create_dir_all(output)
         .context("Failed to create GRUB output directory")?;

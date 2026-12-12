@@ -19,6 +19,7 @@ Rules of the owner (unchanged): never compile, never push to GitHub, deliver a `
 | arm64 CI fixes | `devtool/src/build/kernel.rs` (`required_for`, `recommended_for`), `tools/grub/src/build.rs` (arm64-efi only on arm64) |
 | CI downloads | `devtool/src/get.rs` (`reachable`, attempts, mirrors), `config.rs` (`busybox.mirror`), workflow cache + `get all` retries |
 | keymaps on arm64 | `tools/keymaps/src/keymaps/keymap.rs` (`find_loadkeys`: committed x86 binary only if it runs, else system `loadkeys`) |
+| tools output dir per arch | `SENBIT_BUILD_DIR` set by `devtool/src/build/tools.rs`, read by `tools/{fonts,keymaps,grub}` |
 | Bug fixed | `filesystem/disk.rs`: header of /proc/partitions was read as a disk `name` |
 | Docs | `docs/{SERVER,MIGRATION,SECUREBOOT,ARCH}.md`, `docs/releases/1.1.0.md`, examples, ROADMAP, INSTALLER |
 

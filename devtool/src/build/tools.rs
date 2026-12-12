@@ -91,7 +91,10 @@ pub fn build(p: &Paths, jobs: usize) -> Result<()> {
 
         ui::info("Running...");
         ui::detail(binary_path.display().to_string());
-        run(Command::new(&binary_path).current_dir(&p.root))?;
+        run(Command::new(&binary_path)
+            .current_dir(&p.root)
+            // build/ or build-aarch64/: where the tool writes (see paths::arch_path).
+            .env("SENBIT_BUILD_DIR", crate::paths::arch_path("build", crate::arch::current())))?;
     }
 
     println!();

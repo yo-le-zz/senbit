@@ -32,7 +32,10 @@ pub fn stage(input: &Path, output: &Path) -> Result<()> {
     );
 
     // Merge the generated GRUB rootfs into the final Senbit rootfs.
-    let final_rootfs = Path::new("build/rootfs");
+    // build/rootfs, or build-aarch64/rootfs (devtool sets SENBIT_BUILD_DIR).
+    let build = std::env::var("SENBIT_BUILD_DIR").unwrap_or_else(|_| "build".to_string());
+    let final_rootfs_dir = format!("{build}/rootfs");
+    let final_rootfs = Path::new(&final_rootfs_dir);
 
     fs::create_dir_all(final_rootfs)
         .context("Failed to create final rootfs directory")?;
