@@ -1,0 +1,28 @@
+# First-boot provisioning (docs/INSTALLER.md, "Unattended installation"): installs the packages,
+# enables the services and runs the commands that the answers file asked for.
+#
+# It only runs when the installer left tasks in /etc/senbit/provision.d, and only until it
+# succeeded once (/var/lib/senbit/provisioned). If it fails (no network yet, for example), it
+# starts again 30 seconds later.
+
+[Unit]
+Description=Senbit first-boot provisioning
+Documentation=https://github.com/yo-le-zz/senbit/blob/main/docs/INSTALLER.md
+ConditionDirectoryNotEmpty=/etc/senbit/provision.d
+ConditionPathExists=!/var/lib/senbit/provisioned
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=1h
+StartLimitBurst=20
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/senbit/provision
+TimeoutStartSec=1h
+Restart=on-failure
+RestartSec=30
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+# Senbit next to Windows or another Linux (docs/INSTALLER.md#dual-boot).
+# Nothing existing is erased or resized: at least 8 GiB must be unallocated on the disk.
+version = 1
+
+[install]
+confirm = "erase"                    # still required: the partition table is modified
+disk    = "/dev/nvme0n1"
+layout  = "free-space"
+
+[system]
+hostname = "senbit"
+keyboard = "us"
+locale   = "en_US.UTF-8"
+timezone = "UTC"
+
+[network]
+mode = "dhcp"
+
+[accounts]
+root_password = "change-me"
+
+[accounts.user]
+name     = "me"
+password = "change-me"

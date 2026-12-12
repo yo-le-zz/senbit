@@ -1,0 +1,38 @@
+# The answers file of `devtool test --raid`: the same installation as install.toml, on a RAID 5
+# of three disks (docs/SERVER.md). The machine has three disks of QEMU: sda, sdb and sdc.
+#
+# The self-test then checks that /proc/mdstat lists the arrays, that / and /boot are on them, that
+# no member failed and that /etc/mdadm/mdadm.conf was written.
+
+version = 1
+
+[install]
+confirm = "erase"
+layout = "raid"
+raid_level = "5"
+disks = ["/dev/sda", "/dev/sdb", "/dev/sdc"]
+
+[system]
+hostname = "smoke-raid"
+keyboard = "us"
+locale = "en_US.UTF-8"
+timezone = "UTC"
+
+[network]
+interface = "auto"
+mode = "dhcp"
+
+[accounts]
+root_password = "smoke-test"
+
+[accounts.user]
+name = "smoke"
+password = "smoke-test"
+
+[provision]
+commands = ["/usr/lib/senbit/selftest"]
+
+[[provision.files]]
+path = "/etc/senbit-smoke-motd"
+content = "smoke\n"
+mode = "0644"
