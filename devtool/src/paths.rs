@@ -105,6 +105,9 @@ impl Paths {
     pub fn busybox_repo(&self) -> &str {
         &self.cfg.busybox.repository
     }
+    pub fn busybox_mirror(&self) -> &str {
+        &self.cfg.busybox.mirror
+    }
 
     // ---- util-linux ----
     pub fn util_linux_dir(&self) -> PathBuf {

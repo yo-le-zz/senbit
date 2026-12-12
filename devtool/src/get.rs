@@ -43,6 +43,23 @@ fn read_optional(file: &Path) -> Option<String> {
     read_pinned(file, "pin").ok().map(|s| s.to_lowercase())
 }
 
+const CLONE_ATTEMPTS: u32 = 2;
+
+/// Does the server answer within a few seconds? Any HTTP status counts (a git URL often answers 301
+/// or 404 to a plain request). Without `curl` we cannot tell, and the clone is simply tried.
+pub fn reachable(url: &str) -> bool {
+    if !url.starts_with("http") || !host::has_tool("curl") {
+        return true;
+    }
+    std::process::Command::new("curl")
+        .args(["-sS", "-o", "/dev/null", "-I", "--connect-timeout", "15", "--max-time", "30", url])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(true)
+}
+
 /// Clone (profondeur 1) ou met à jour `dir` sur `tag`, puis vérifie le commit
 /// attendu s'il est épinglé. Essaie `mirror` si le dépôt principal échoue.
 pub fn ensure_git(
@@ -65,19 +82,32 @@ pub fn ensure_git(
             );
         }
         let mut last = None;
-        for repo in repos.iter().filter(|r| !r.is_empty()) {
-            let spin = ui::spinner(&format!("Cloning {name} {tag} from {repo}..."));
-            let result = gitutil::clone_tag(repo, tag, dir);
-            spin.finish_and_clear();
-            match result {
-                Ok(()) => {
-                    last = None;
-                    break;
-                }
-                Err(e) => {
-                    ui::warn(format!("{repo}: {e:#}"));
-                    let _ = std::fs::remove_dir_all(dir);
-                    last = Some(e);
+        'repos: for repo in repos.iter().filter(|r| !r.is_empty()) {
+            // A server that does not answer would cost minutes per attempt (git has no short
+            // connection timeout): ask first, and go to the next mirror at once.
+            if !reachable(repo) {
+                ui::warn(format!("{repo} does not answer: trying the next source."));
+                last = Some(anyhow::anyhow!("{repo} is unreachable"));
+                continue;
+            }
+            // Twice per source: a network hiccup is not a reason to give up.
+            for attempt in 1..=CLONE_ATTEMPTS {
+                let spin = ui::spinner(&format!("Cloning {name} {tag} from {repo} (attempt {attempt}/{CLONE_ATTEMPTS})..."));
+                let result = gitutil::clone_tag(repo, tag, dir);
+                spin.finish_and_clear();
+                match result {
+                    Ok(()) => {
+                        last = None;
+                        break 'repos;
+                    }
+                    Err(e) => {
+                        ui::warn(format!("{repo}: {e:#}"));
+                        let _ = std::fs::remove_dir_all(dir);
+                        last = Some(e);
+                        if attempt < CLONE_ATTEMPTS {
+                            std::thread::sleep(std::time::Duration::from_secs(5));
+                        }
+                    }
                 }
             }
         }
@@ -177,7 +207,7 @@ fn get_busybox(p: &Paths) -> Result<()> {
     // config/busybox/version : "1.38.0" ; tag git : "1_38_0".
     let version = read_pinned(&p.busybox_version_file(), "BusyBox version")?;
     let tag = version.replace('.', "_");
-    ensure_git("BusyBox", &[p.busybox_repo()], &p.busybox_dir(), &tag, None)
+    ensure_git("BusyBox", &[p.busybox_repo(), p.busybox_mirror()], &p.busybox_dir(), &tag, None)
 }
 
 fn get_util_linux(p: &Paths) -> Result<()> {
@@ -301,5 +331,16 @@ pub fn run_get(p: &Paths, component: Component) -> Result<()> {
             ui::ok("All sources are downloaded at their pinned versions.");
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod reachable_tests {
+    use super::*;
+
+    #[test]
+    fn a_url_that_is_not_http_is_not_probed() {
+        assert!(reachable("git@example.org:x/y.git"));
+        assert!(reachable("/some/local/repo"));
     }
 }

@@ -49,6 +49,9 @@ impl Default for Kernel {
 #[serde(default)]
 pub struct Busybox {
     pub repository: String,
+    /// Tried when `repository` does not answer (git.busybox.net is often unreachable from CI
+    /// runners). The GitHub mirror has the same tags and the same commits.
+    pub mirror: String,
     pub directory: String,
 }
 
@@ -56,6 +59,7 @@ impl Default for Busybox {
     fn default() -> Self {
         Self {
             repository: s("https://git.busybox.net/busybox"),
+            mirror: s("https://github.com/mirror/busybox.git"),
             directory: s("third_party/busybox"),
         }
     }

@@ -17,6 +17,7 @@ Rules of the owner (unchanged): never compile, never push to GitHub, deliver a `
 | `devtool build --release` | `devtool/src/release.rs`, `docker/Dockerfile.build`, `paths.rs` (`arch_path`: build-aarch64/ iso-aarch64/ dist-aarch64/) |
 | Release by tag | `.github/workflows/publish-updates.yml` (check, build x86_64 + aarch64 on `ubuntu-24.04-arm`, release published with `docs/releases/<v>.md`, Pages), `release.rs` (xz of the Pi image) |
 | arm64 CI fixes | `devtool/src/build/kernel.rs` (`required_for`, `recommended_for`), `tools/grub/src/build.rs` (arm64-efi only on arm64) |
+| CI downloads | `devtool/src/get.rs` (`reachable`, attempts, mirrors), `config.rs` (`busybox.mirror`), workflow cache + `get all` retries |
 | Bug fixed | `filesystem/disk.rs`: header of /proc/partitions was read as a disk `name` |
 | Docs | `docs/{SERVER,MIGRATION,SECUREBOOT,ARCH}.md`, `docs/releases/1.1.0.md`, examples, ROADMAP, INSTALLER |
 

@@ -147,8 +147,29 @@ jobs:
           cargo build --release --manifest-path devtool/Cargo.toml
           install -m 755 devtool/target/release/devtool scripts/devtool
 
-      - name: Fetch pinned kernel
-        run: ./scripts/devtool get linux
+      # The sources are cached between runs (keyed by the pinned versions), and downloaded with
+      # retries: git.busybox.net in particular is often unreachable from GitHub's runners (the
+      # GitHub mirror is tried when it does not answer).
+      - name: Cache the sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            kernel/linux
+            third_party/busybox
+            third_party/util-linux
+            third_party/systemd
+            third_party/parted
+            build/downloads
+          key: sources-${{ hashFiles('config/**/version', 'config/**/sha', 'config.toml') }}
+
+      - name: Fetch the pinned sources
+        run: |
+          for attempt in 1 2 3; do
+            ./scripts/devtool get all && exit 0
+            echo "::warning::devtool get all failed (attempt $attempt/3)"
+            sleep 30
+          done
+          exit 1
 
       # ISO, .deb packages, Raspberry Pi image (arm64), checksums: release/<version>/
       - name: Build the release
