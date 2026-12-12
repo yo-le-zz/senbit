@@ -65,16 +65,37 @@ pub fn compile(config_path: &str, output_path: &str) -> Result<()> {
     Ok(())
 }
 
+/// Does this `loadkeys` run on this machine? The one committed in `kbd-install/` is an x86-64
+/// binary: it cannot run on an arm64 machine (GitHub's ARM runner, a Raspberry Pi), and the
+/// keymaps it compiles are architecture-independent, so the machine's own `loadkeys` does the job.
+fn runs(program: &Path) -> bool {
+    Command::new(program)
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|status| status.success())
+        .unwrap_or(false)
+}
+
 fn find_loadkeys() -> Result<PathBuf> {
     let root = std::env::current_dir()?;
 
-    let path = root.join("tools/keymaps/kbd-install/bin/loadkeys");
-
-    if !path.exists() {
-        bail!("loadkeys Senbit introuvable: {}", path.display());
+    let committed = root.join("tools/keymaps/kbd-install/bin/loadkeys");
+    if committed.exists() && runs(&committed) {
+        return Ok(committed);
     }
 
-    Ok(path)
+    // The system one (package `kbd`): same tool, same binary keymap format.
+    if runs(Path::new("loadkeys")) {
+        return Ok(PathBuf::from("loadkeys"));
+    }
+
+    bail!(
+        "no loadkeys that runs on this machine: {} does not run here (it is built for x86-64), and `loadkeys` is not in the PATH.\n\
+         Install it with: sudo apt install kbd (Debian, Ubuntu), dnf install kbd (Fedora), pacman -S kbd (Arch)",
+        committed.display()
+    )
 }
 
 fn is_up_to_date(input: &Path, output: &Path) -> Result<bool> {
